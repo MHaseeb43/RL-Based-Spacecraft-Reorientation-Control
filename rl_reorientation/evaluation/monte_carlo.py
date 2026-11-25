@@ -1,8 +1,9 @@
 """
-Episode rollouts and Monte Carlo simulation (WP 5100 / 5200 / 5300).
+Episode rollouts and Monte Carlo simulation (WP 5100 / 5200).
 
 A controller is any callable `controller(obs, info) -> action` with action in [-1, 1]^N,
-so trained SB3 agents and the PD baseline are evaluated on identical scenarios (same seeds).
+so trained SB3 agents and other controllers are evaluated on identical scenarios (same seeds).
+PD baseline: provided by WP 3400 (teammate).
 """
 
 import numpy as np
@@ -15,10 +16,6 @@ def sb3_controller(model):
     """Wrap a Stable Baselines3 model as a deterministic controller."""
     return lambda obs, info: model.predict(obs, deterministic=True)[0]
 
-
-def pd_controller(pd):
-    """Wrap a PDController (uses the true physical state from `info`)."""
-    return lambda obs, info: pd(info)
 
 
 def run_episode(env, controller, seed=None):

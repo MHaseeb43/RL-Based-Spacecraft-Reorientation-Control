@@ -14,7 +14,7 @@ Background and references: `docs/WP1200_literature_review.md`
 | Actuators | reaction wheels (spacecraft: Bevo2-Sat from Basilisk `scenarioAttitudeConstraintViolation`; placeholder values until WP 3100 delivers them) |
 | Requirements | control accuracy (goal 0.25°), fast maneuver (short settling time), low control effort |
 | Robustness | principal moments of inertia ±10–30 %, constant and periodic external disturbance torques |
-| Comparison | PD controller on identical Monte Carlo scenarios (WP 5000) |
+| Comparison | classical controller on identical Monte Carlo scenarios (WP 5000). PD baseline: WP 3400 (teammate) |
 
 The agent replaces the attitude controller. Every control step $\Delta t$ it reads the observation and commands
 reaction wheel motor torques. Basilisk integrates the dynamics with a finer step.
@@ -104,14 +104,14 @@ every axis can reach with the 4-wheel layout.
 | Learning difficulty | smaller, directly physical action | larger action space; agent must also learn the allocation |
 | Wheel redundancy | fixed minimum-norm allocation, null space unused | agent could use the null space of $G_s$ to manage wheel speeds |
 | Basilisk | standard FSW chain: body torque → `rwMotorTorque` → wheels | `ArrayMotorTorqueMsg` directly |
-| PD comparison | PD outputs the same body torque through the same allocation, so the comparison is like for like | PD needs its own allocation |
+| Baseline comparison | a classical controller outputs the same body torque through the same allocation, so the comparison is like for like | a classical controller needs its own allocation |
 
 **Decision (supervisor).** Option A: the agent outputs the 3-axis control torque, and the existing Basilisk module
 `rwMotorTorque` splits it across the wheels. The allocation lives in the simulator (WP 3100). The environment only
 scales the action. Interface: `sim.step(L)` with $L$ the desired body torque in N·m. Because Basilisk's
 `rwMotorTorque` expects the "required" torque $L_r = -L$, the sign must be verified in the Basilisk implementation
-(contract and test in `basilisk_sim.py` / `tests/test_env_pd.py`). Option B remains for comparison. The PD baseline
-uses the same action interface as the agent in both cases (`PDController.for_env`).
+(contract and test in `basilisk_sim.py` / `tests/test_env.py`). Option B remains for comparison.
+PD baseline: WP 3400 (teammate).
 
 The normalized range [−1, 1] matches SB3's squashed Gaussian policies (SAC uses tanh). Physical limits are applied
 by scaling, so the network never has to learn the torque magnitude scale.
@@ -186,7 +186,7 @@ Unit tests (`pytest`, 29 tests, no Basilisk needed; a numpy rigid-body model sta
 - Gymnasium API compliance for both action types and with frame stacking
 - Quaternion observation: unit norm, $q_0 \ge 0$, $2\arccos q_0$ equals the error angle
 - Default action is the body torque (14 inputs); allocation delivers exactly the commanded hub torque with minimum norm (reference for `rwMotorTorque`); a positive body torque command increases the rate about that axis (sign contract for the Basilisk sim)
-- PD baseline converges with both action types through the same action interface as the agent
+- Monte Carlo runner returns one row of metrics per seeded episode (stand-in zero-torque controller; PD baseline: WP 3400, teammate)
 - Goal bonus only at rest; progress term telescopes to zero for a back-and-forth slew; termination on spin-up
 - Inertia samples stay within ±10/20/30 % and are physically valid; periodic disturbance averages to the constant part
 

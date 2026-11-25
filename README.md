@@ -2,7 +2,7 @@
 
 Deep reinforcement learning (SAC, PPO) for spacecraft attitude reorientation with reaction wheels,
 trained with curriculum learning in a [Basilisk](https://avslab.github.io/basilisk/) simulation and
-evaluated against a classical PD controller under model uncertainties and disturbances.
+evaluated under model uncertainties and disturbances. PD baseline: WP 3400 (teammate).
 
 Project at the chair of Space Informatics and Satellite Systems, Julius-Maximilians-Universität Würzburg
 (supervisor: Dr.-Ing. Juntang Yang).
@@ -41,7 +41,7 @@ RL-Based-Reorientation-Control/
 │   ├── spacecraft.yaml            # hub inertia, reaction wheel layout & limits      (WP 3100)
 │   ├── env.yaml                   # time step, state/action space, reward weights   (WP 2000, 3200)
 │   ├── uncertainty.yaml           # uncertainty & disturbance models                (WP 3300)
-│   ├── pd.yaml                    # PD baseline gains                               (WP 3400)
+│   ├── pd.yaml                    # sample only, PD baseline: WP 3400 (teammate)
 │   ├── algorithms/{sac,ppo}.yaml  # SB3 hyperparameters                             (WP 4200, 4300)
 │   └── curriculum/default.yaml    # curriculum learning phases                      (WP 4100)
 ├── rl_reorientation/
@@ -54,15 +54,15 @@ RL-Based-Reorientation-Control/
 │   │   ├── reorientation_env.py   # Gymnasium environment                           (WP 3200)
 │   │   └── reward.py              # reward function                                 (WP 2300)
 │   ├── controllers/
-│   │   └── pd_controller.py       # MRP PD controller baseline                      (WP 3400)
+│   │   └── pd_controller.py       # sample only, PD baseline: WP 3400 (teammate)
 │   ├── training/
 │   │   └── curriculum.py          # curriculum loading / validation                 (WP 4100)
 │   └── evaluation/
 │       ├── metrics.py             # settling time, accuracy, control effort         (WP 5400)
-│       └── monte_carlo.py         # episode rollout & Monte Carlo simulation        (WP 5200, 5300)
+│       └── monte_carlo.py         # episode rollout & Monte Carlo simulation        (WP 5200)
 ├── scripts/
 │   ├── train.py                   # train SAC / PPO with a curriculum               (WP 4000)
-│   └── evaluate.py                # Monte Carlo evaluation, RL vs. PD               (WP 5000)
+│   └── evaluate.py                # Monte Carlo evaluation of trained agents        (WP 5000)
 ├── docs/                          # WP 1200 literature review, WP 2000 RL framework definition
 ├── tests/                         # unit tests (run without Basilisk)
 └── outputs/                       # generated: models, TensorBoard logs, evaluation results
@@ -119,13 +119,13 @@ python scripts/train.py --algo sac --curriculum curriculum/default.yaml --run-na
 python scripts/train.py --algo ppo --run-name ppo_v1
 tensorboard --logdir outputs/tensorboard
 
-# Monte Carlo evaluation & PD comparison (WP 5000)
-python scripts/evaluate.py --model outputs/runs/sac_v1/final.zip --pd --episodes 100 --uncertainty-scale 1.0
+# Monte Carlo evaluation (WP 5000)
+python scripts/evaluate.py --model outputs/runs/sac_v1/final.zip --episodes 100 --uncertainty-scale 1.0
 ```
 
-Evaluation writes one CSV per controller to `outputs/evaluation/`, one row per episode, with
-settling time, final and steady-state error, and control effort (L1/L2). RL agents and the PD controller
-are evaluated on identical seeded scenarios.
+Evaluation writes one CSV per model to `outputs/evaluation/`, one row per episode, with
+settling time, final and steady-state error, and control effort (L1/L2). Episodes are seeded, so other
+controllers can be evaluated on identical scenarios. PD baseline: WP 3400 (teammate).
 
 ## Status / roadmap
 
@@ -137,11 +137,11 @@ are evaluated on identical seeded scenarios.
 | 3100 | Basilisk spacecraft & RW model | **interface defined, implementation next** |
 | 3200 | Gymnasium wrapper | done (tested with a numpy stand-in model) |
 | 3300 | Uncertainty & disturbance modelling | ±10–30 % MOI and constant + periodic torque sampling done; application in the Basilisk simulation pending |
-| 3400 | PD controller baseline | done (gains to be tuned) |
+| 3400 | PD controller baseline | PD baseline: WP 3400 (teammate) |
 | 4100 | Curriculum phases | 4-phase rest-to-rest schedule with uncertainty ramp; phase lengths to be tuned |
 | 4200 / 4300 | Training with SAC / PPO | script ready, blocked by WP 3100 |
 | 5100 / 5200 | Test scenarios, Monte Carlo | runner done, scenarios to be designed |
-| 5300 | PD controller simulation | done via `evaluate.py --pd` |
+| 5300 | PD controller simulation | PD baseline: WP 3400 (teammate) |
 | 5400 | Visualization & comparison | metrics done, plots pending |
 
 > The spacecraft parameters in `configs/spacecraft.yaml` are generic small-satellite placeholders.

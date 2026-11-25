@@ -3,7 +3,7 @@ Reaction wheel torque allocation (WP 2200 / WP 3100).
 
 In the Basilisk simulation the commanded body torque is split across the wheels by the FSW module
 `rwMotorTorque` (supervisor decision). This numpy version reproduces it for the stand-in test
-simulator and for the PD baseline in wheel-torque mode.
+simulator and for the body-torque action scaling in the environment.
 
 Convention: the wheels act on the hub with -Gs u. For a desired body torque L_B, rwMotorTorque is
 given the "required" torque Lr = -L_B and solves Gs u = Lr with the minimum-norm solution

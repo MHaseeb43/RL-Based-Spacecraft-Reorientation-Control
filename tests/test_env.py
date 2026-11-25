@@ -1,6 +1,6 @@
 """
-Environment + PD baseline tests with a simple numpy rigid-body model standing in for Basilisk.
-They check the env interface, the observation layout and the PD sign convention.
+Environment tests with a simple numpy rigid-body model standing in for Basilisk.
+They check the env interface, the observation layout and the body-torque sign convention.
 """
 
 import numpy as np
@@ -8,10 +8,9 @@ import pytest
 from gymnasium.utils.env_checker import check_env
 
 from rl_reorientation import attitude as att
-from rl_reorientation.config import load_project_config, load_yaml
-from rl_reorientation.controllers import PDController
+from rl_reorientation.config import load_project_config
 from rl_reorientation.envs import ReorientationEnv
-from rl_reorientation.evaluation.monte_carlo import monte_carlo, pd_controller, run_episode
+from rl_reorientation.evaluation.monte_carlo import monte_carlo
 from rl_reorientation.sim import BasiliskReorientationSim, SimState
 from rl_reorientation.sim.allocation import allocate_body_torque, rw_axes_matrix
 
@@ -61,10 +60,6 @@ def make_env(phase=None, config=None):
     return ReorientationEnv(config, phase=phase, sim=FakeSim(config["spacecraft"], sim_cfg["dt"], sim_cfg["integration_dt"])), config
 
 
-def make_pd(env):
-    gains = load_yaml("pd.yaml")
-    return PDController.for_env(env, gains["K"], gains["P"])
-
 
 def frame_dim(env):
     return 4 + 3 + env.n_wheels + env.action_dim
@@ -81,15 +76,6 @@ def test_default_action_is_body_torque():
     assert env.action_space.shape == (3,)
     assert env.observation_space.shape == (14,)          # 4 + 3 + 4 wheels + 3 previous action
 
-
-@pytest.mark.parametrize("action_type", ["body_torque", "wheel_torque"])
-def test_pd_converges_nominal(action_type):
-    config = load_project_config()
-    config["env"]["action"]["type"] = action_type
-    env, _ = make_env({"initial_angle_deg": [60.0, 60.0], "initial_rate_deg_s": [0.0, 0.0], "max_steps": 3000}, config)
-    hist = run_episode(env, pd_controller(make_pd(env)), seed=1)
-    assert hist["angle_deg"][0] > 59.0
-    assert hist["angle_deg"][-1] < 0.25
 
 
 def test_quaternion_observation():
@@ -168,7 +154,10 @@ def test_termination_on_spin_up():
 
 
 def test_monte_carlo_with_uncertainty():
-    env, config = make_env({"initial_angle_deg": [10.0, 90.0], "max_steps": 2000, "uncertainty_scale": 1.0})
-    df = monte_carlo(env, pd_controller(make_pd(env)), n_episodes=3, settling_cfg=config["env"]["settling"])
+    env, config = make_env({"initial_angle_deg": [10.0, 90.0], "max_steps": 200, "uncertainty_scale": 1.0})
+    zero_torque = lambda obs, info: np.zeros(3)  # stand-in controller (PD baseline: WP 3400, teammate)
+    df = monte_carlo(env, zero_torque, n_episodes=3, settling_cfg=config["env"]["settling"])
     assert len(df) == 3
-    assert (df["final_error_deg"] < df["initial_error_deg"]).all()
+    expected = {"initial_error_deg", "final_error_deg", "steady_state_error_deg", "settling_time_s",
+                "control_effort_l1", "control_effort_l2", "max_torque", "seed", "return"}
+    assert expected <= set(df.columns)

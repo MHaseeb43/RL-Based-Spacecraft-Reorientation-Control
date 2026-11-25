@@ -163,7 +163,7 @@ class ReorientationEnv(gym.Env):
         return np.concatenate(self._frames).astype(np.float32)
 
     def _info(self):
-        """Physical state for evaluation, logging and the PD baseline."""
+        """Physical state for evaluation, logging and classical baselines (PD baseline: WP 3400, teammate)."""
         s = self.state
         return {
             "time": s.time,
