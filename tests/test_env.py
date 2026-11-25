@@ -163,14 +163,12 @@ def test_wheel_torque_option():
 
 
 def test_termination_on_spin_up():
-    """Wheels saturate in FakeSim, so an explicit small max_rate (numeric override of auto) is used."""
-    config = load_project_config()
-    config["env"]["termination"]["max_rate"] = 0.02
-    env, _ = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000}, config)
-    assert env.max_rate == 0.02
+    """With the auto max_rate (below the reachable rate), full torque about z must trigger termination."""
+    env, config = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
+    assert env.max_rate < env.max_achievable_rate
     env.reset(seed=0)
     terminated, steps = False, 0
-    action = np.array([1.0, 0.0, 0.0])                    # full torque about x spins the spacecraft up
+    action = np.array([0.0, 0.0, 1.0])                    # full torque about z spins the spacecraft up
     while not terminated and steps < 5000:
         _, reward, terminated, truncated, info = env.step(action)
         steps += 1
@@ -182,8 +180,36 @@ def test_max_rate_auto():
     env, config = make_env()
     assert config["env"]["termination"]["max_rate"] == "auto"     # resolved on the env, config not mutated
     achievable = max_body_rate(config["spacecraft"])
-    assert achievable < env.max_rate < 2.0 * achievable
+    assert 0.0 < env.max_rate < achievable                        # strictly below, otherwise it never triggers
     assert env.term_cfg["max_rate"] == env.max_rate
+
+    config["env"]["termination"]["max_rate"] = 0.05               # explicit numeric override
+    env, _ = make_env(config=config)
+    assert env.max_rate == 0.05
+
+
+def test_rate_scale_auto():
+    env, config = make_env()
+    assert config["env"]["observation"]["rate_scale"] == "auto"   # resolved on the env, config not mutated
+    assert env.rate_scale == pytest.approx(max_body_rate(config["spacecraft"]) / 2.0)
+
+    config["env"]["observation"]["rate_scale"] = 0.1              # explicit numeric override
+    env, _ = make_env(config=config)
+    assert env.rate_scale == 0.1
+
+
+def test_rate_observation_within_clip():
+    """Full torque about z until the wheels saturate: the rate observation never reaches the +-2 clip."""
+    config = load_project_config()
+    config["env"]["termination"]["max_rate"] = 1e9                # no termination, cover the whole reachable range
+    env, _ = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000}, config)
+    env.reset(seed=0)
+    peak = 0.0
+    for _ in range(1000):                                         # 100 s, all wheels saturate on the way
+        obs, *_ = env.step(np.array([0.0, 0.0, 1.0]))
+        peak = max(peak, np.max(np.abs(obs[4:7])))                # omega_BR_B / rate_scale
+    assert peak < 2.0
+    assert peak > 1.9                                             # the range is actually used
 
 
 def test_wheel_speed_limit_and_saturation_penalty():

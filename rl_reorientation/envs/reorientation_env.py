@@ -36,7 +36,8 @@ DEFAULT_PHASE = {
 
 OBS_BOUND = 2.0
 ATTITUDE_DIMS = {"quaternion": 4, "mrp": 3}
-MAX_RATE_FACTOR = 1.5   # termination.max_rate: auto -> 1.5 x max achievable body rate
+MAX_RATE_FACTOR = 0.6     # termination.max_rate: auto -> 0.6 x max achievable body rate (must stay below it)
+RATE_SCALE_FACTOR = 0.5   # observation.rate_scale: auto -> max achievable body rate / 2 (reachable range inside +-2)
 
 
 def max_body_rate(sc_cfg):
@@ -104,13 +105,18 @@ class ReorientationEnv(gym.Env):
         else:
             raise ValueError("action.type must be 'body_torque' or 'wheel_torque'")
 
-        # Termination limit: "auto" -> MAX_RATE_FACTOR x max achievable body rate. Resolved copy, config untouched.
+        # "auto" values are resolved from the max achievable body rate and stored on the env (config untouched)
+        self.max_achievable_rate = max_body_rate(self.sc_cfg)
+        rate_scale = obs_cfg["rate_scale"]
+        self.rate_scale = RATE_SCALE_FACTOR * self.max_achievable_rate if rate_scale == "auto" else float(rate_scale)
+
+        # Termination limit: "auto" -> MAX_RATE_FACTOR x max achievable body rate
         term_cfg = self.env_cfg.get("termination")
         self.max_rate = None
         self.term_cfg = None
         if term_cfg is not None:
             max_rate = term_cfg["max_rate"]
-            self.max_rate = MAX_RATE_FACTOR * max_body_rate(self.sc_cfg) if max_rate == "auto" else float(max_rate)
+            self.max_rate = MAX_RATE_FACTOR * self.max_achievable_rate if max_rate == "auto" else float(max_rate)
             self.term_cfg = {**term_cfg, "max_rate": self.max_rate}
 
         self.stack_frames = int(obs_cfg.get("stack_frames", 1))
@@ -191,7 +197,7 @@ class ReorientationEnv(gym.Env):
         # Short-rotation MRP -> quaternion with q0 >= 0 (removes the q / -q ambiguity)
         parts = [mrp_to_quat(mrp_shadow(sigma)) if obs_cfg["attitude"] == "quaternion" else mrp_shadow(sigma)]
         if obs_cfg["include_rate"]:
-            parts.append(omega / obs_cfg["rate_scale"])
+            parts.append(omega / self.rate_scale)
         if obs_cfg["include_wheel_speeds"]:
             parts.append(self.state.wheel_speeds / self.sim.omega_max)
         if obs_cfg["include_prev_action"]:
