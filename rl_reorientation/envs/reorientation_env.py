@@ -36,7 +36,7 @@ DEFAULT_PHASE = {
 
 OBS_BOUND = 2.0
 ATTITUDE_DIMS = {"quaternion": 4, "mrp": 3}
-MAX_RATE_FACTOR = 0.6     # termination.max_rate: auto -> 0.6 x max achievable body rate (must stay below it)
+MAX_RATE_FACTOR = 0.7     # termination.max_rate: auto -> 0.7 x max achievable body rate (below it even at +30 % J)
 RATE_SCALE_FACTOR = 0.5   # observation.rate_scale: auto -> max achievable body rate / 2 (reachable range inside +-2)
 
 

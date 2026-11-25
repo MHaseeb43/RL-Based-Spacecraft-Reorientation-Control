@@ -30,7 +30,7 @@ reaction wheel motor torques. Basilisk integrates the dynamics with a finer step
 | Episode length | up to `max_steps` (3000 steps = 300 s), set per curriculum phase | `simulation.max_steps` |
 | Initial state | random target attitude $\sigma_{RN}$; initial error angle $\varphi_0$ from the phase range about a uniformly random axis; $\omega_0 = 0$, wheels at rest | curriculum phase |
 | Dynamics randomization | one perturbation sample per episode (inertia, disturbance torque) | `configs/uncertainty.yaml` |
-| Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state); $\omega_{\text{lim}}$ = `max_rate: auto` = 0.6 × max. achievable body rate | `termination` |
+| Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state); $\omega_{\text{lim}}$ = `max_rate: auto` = 0.7 × max. achievable body rate | `termination` |
 | Truncation | time limit reached. Reported as `truncated`, so SB3 bootstraps the value and doesn't treat it as terminal | – |
 | Discount | $\gamma = 0.998$ (horizon ≈ 50 s, see below) | `configs/algorithms/*.yaml` |
 
@@ -71,7 +71,7 @@ $$
   0.354 rad/s about z for the placeholder spacecraft. A fixed $\omega_s$ = 0.1 rad/s would clip every rate above
   0.2 rad/s. `rate_scale: auto` sets $\omega_s = \omega_{\text{reach}}/2$ = 0.177 rad/s, so the whole physically
   reachable range with nominal inertia maps into [−2, 2] and the rate observation is never clipped. In practice the
-  episode terminates at 0.21 rad/s (Sec. 5), well below the clip at $2\omega_s$, which also covers the larger
+  episode terminates at 0.25 rad/s (Sec. 5), well below the clip at $2\omega_s$, which also covers the larger
   rates reachable with −30 % inertia. A number in `rate_scale` overrides the computed value.
 - **Conversion.** Basilisk provides the MRP error $\sigma_{BR}$ (shadow set, $|\sigma| \le 1$). The quaternion is
   $q_0 = \frac{1-\sigma^2}{1+\sigma^2},\; \mathbf q = \frac{2\sigma}{1+\sigma^2}$ (equivalent to
@@ -150,7 +150,7 @@ criterion as the settling metric.
 | Effort | $w_u$ | 0.01 | low control effort; suppresses jerky commands (Elkins 2022) |
 | Rate | $w_\omega$ | 0 (off) | optional extra damping if overshoot appears in training |
 | Wheel saturation | $w_s$ | 0.1 per step | keep wheels below 90 % of max speed |
-| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 0.6 × max. achievable body rate, 0.21 rad/s for the placeholder spacecraft) |
+| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 0.7 × max. achievable body rate, 0.25 rad/s for the placeholder spacecraft) |
 
 **Design rationale.**
 - **The progress term can't be exploited by oscillating.** It is close to potential-based shaping with
@@ -163,12 +163,16 @@ criterion as the settling metric.
   that Elkins et al. observed with PPO.
 - **Effort in the reward vs. the metric.** The reward's effort term uses $\sum|a_i|$ on the 3 normalized body
   torques, while the evaluation metric uses the applied wheel torques (L1/L2). The difference is intentional.
-- **Termination threshold.** `max_rate: auto` = 0.6 × $\omega_{\text{reach}}$ = 0.21 rad/s, close to the earlier
-  0.2 rad/s. It terminates runaway spin-ups and must stay **below** the max. achievable rate: the wheels can't spin
-  the spacecraft faster than $\omega_{\text{reach}}$ (0.354 rad/s), so a threshold above it (such as the earlier
-  1.5 × $\omega_{\text{reach}}$) never triggers. A time-optimal rest-to-rest slew of 180° peaks at
-  $\sqrt{\alpha_k \pi}$ with $\alpha_k = L_{\max}/J_{kk}$, at most 0.17 rad/s (about z, nominal inertia), so normal
-  slews stay below the threshold. With −30 % on $J_{zz}$ this peak rises to about 0.21 rad/s, right at the limit.
+- **Termination threshold.** `max_rate: auto` = 0.7 × $\omega_{\text{reach}}$ = 0.25 rad/s. It terminates runaway
+  spin-ups and must stay **below** the max. achievable rate: the wheels can't spin the spacecraft faster than
+  $\omega_{\text{reach}}$ (0.354 rad/s), so a threshold above it (such as the earlier 1.5 × $\omega_{\text{reach}}$)
+  never triggers. The factor is chosen for the ±30 % inertia range:
+  - **Not too low.** A time-optimal rest-to-rest slew of 180° peaks at $\sqrt{\alpha_k \pi}$ with
+    $\alpha_k = L_{\max}/J_{kk}$: 0.17 rad/s about z with nominal inertia, and 0.206 rad/s with −30 % on $J_{zz}$.
+    0.25 rad/s leaves a 20 % margin over that hard slew, so legitimate maneuvers aren't terminated.
+  - **Not too high.** With +30 % inertia the max. achievable rate drops to $\omega_{\text{reach}}/1.3$ = 0.272 rad/s.
+    0.25 rad/s stays below it, so runaway spin-ups still trigger termination. Factors above about 0.77 become
+    unreachable at +30 % inertia.
 - **The goal requires rest**, as the rest-to-rest scenario does. Otherwise the agent could pass through the target
   at speed and still collect the bonus.
 - **Magnitudes.** Total progress is at most 180 per episode. The goal bonus pays off as soon as the agent settles:
@@ -195,7 +199,7 @@ criterion as the settling metric.
 | Parameter | Current | Depends on | Action |
 |---|---|---|---|
 | $u_{\max}$, $\Omega_{\max}$, $J$, wheel layout | placeholders | WP 3100 (Bevo2-Sat) | take from Basilisk example |
-| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.177, 0.21 rad/s | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.6\,\omega_{\text{reach}}$) |
+| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.177, 0.25 rad/s | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.7\,\omega_{\text{reach}}$) |
 | Disturbance magnitudes | 1e-5 N·m | $u_{\max}$ of Bevo2-Sat | a few % of $u_{\max}$ |
 | $\Delta t$, $\gamma$ | 0.1 s, 0.998 | braking time (Sec. 2) | re-check horizon > braking time with Bevo2-Sat |
 | Reward weights | Sec. 5 | training results | tune in WP 4000 |
@@ -204,7 +208,7 @@ criterion as the settling metric.
 
 ## 7. Verification
 
-Unit tests (`pytest`, 33 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
+Unit tests (`pytest`, 34 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
 
 - Gymnasium API compliance for both action types and with frame stacking
 - Quaternion observation: unit norm, $q_0 \ge 0$, $2\arccos q_0$ equals the error angle
@@ -212,7 +216,7 @@ Unit tests (`pytest`, 33 tests, no Basilisk needed; a numpy rigid-body model sta
 - With the computed $L_{\max}$, every action in $[-1, 1]^3$ maps to wheel torques within $\pm u_{\max}$
 - Monte Carlo runner returns one row of metrics per seeded episode (stand-in zero-torque controller; PD baseline: WP 3400, teammate)
 - Goal bonus only at rest; progress term telescopes to zero for a back-and-forth slew; termination on spin-up
-- `max_rate: auto` resolves to a value strictly below the max. achievable body rate, and full torque about z triggers termination; `rate_scale: auto` keeps the rate observation inside ±2 up to wheel saturation; numeric values override both
+- `max_rate: auto` resolves to a value strictly below the max. achievable body rate, also with +30 % inertia, and full torque about z triggers termination; `rate_scale: auto` keeps the rate observation inside ±2 up to wheel saturation; numeric values override both
 - The stand-in simulator enforces the wheel speed limit as Basilisk does, and the saturation penalty triggers under constant full torque
 - Inertia samples stay within ±10/20/30 % and are physically valid; periodic disturbance averages to the constant part
 

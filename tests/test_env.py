@@ -3,6 +3,7 @@ Environment tests with a simple numpy rigid-body model standing in for Basilisk.
 They check the env interface, the observation layout and the body-torque sign convention.
 """
 
+import copy
 import itertools
 
 import numpy as np
@@ -186,6 +187,14 @@ def test_max_rate_auto():
     config["env"]["termination"]["max_rate"] = 0.05               # explicit numeric override
     env, _ = make_env(config=config)
     assert env.max_rate == 0.05
+
+
+def test_max_rate_auto_reachable_with_more_inertia():
+    """auto max_rate (from the nominal config) stays below the max achievable rate with +30 % inertia."""
+    env, config = make_env()
+    heavy = copy.deepcopy(config["spacecraft"])
+    heavy["hub"]["inertia"] = (1.3 * np.array(heavy["hub"]["inertia"])).tolist()
+    assert env.max_rate < max_body_rate(heavy)
 
 
 def test_rate_scale_auto():
