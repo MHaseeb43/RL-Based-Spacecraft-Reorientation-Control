@@ -3,6 +3,8 @@ Environment tests with a simple numpy rigid-body model standing in for Basilisk.
 They check the env interface, the observation layout and the body-torque sign convention.
 """
 
+import itertools
+
 import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
@@ -126,6 +128,20 @@ def test_body_torque_allocation():
 
     _, _, _, _, info = env.step(np.array([1.0, 0.0, 0.0]))
     np.testing.assert_allclose(info["wheel_torques"], allocate_body_torque([env.action_scale, 0, 0], Gs))
+
+
+def test_body_torque_box_within_wheel_limit():
+    """Computed L_max: every action in [-1, 1]^3 maps to wheel torques within u_max, the worst corner reaches it."""
+    env, config = make_env()
+    Gs = rw_axes_matrix(config["spacecraft"]["reaction_wheels"]["spin_axes_B"])
+    for a in np.random.default_rng(0).uniform(-1.0, 1.0, (1000, 3)):
+        assert np.max(np.abs(allocate_body_torque(a * env.action_scale, Gs))) <= env.sim.u_max * (1 + 1e-12)
+    corners = [allocate_body_torque(np.array(c) * env.action_scale, Gs) for c in itertools.product((-1.0, 1.0), repeat=3)]
+    assert np.max(np.abs(corners)) == pytest.approx(env.sim.u_max)
+
+    config["env"]["action"]["body_torque_max"] = 1e-4                  # explicit numeric override
+    env, _ = make_env(config=config)
+    assert env.action_scale == 1e-4
 
 
 def test_body_torque_sign():

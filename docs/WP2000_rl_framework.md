@@ -96,8 +96,13 @@ $$
 | B | `wheel_torque` | $a \in [-1,1]^N$ | $u = a \, u_{\max}$ |
 
 $G_s = [\hat g_1 \dots \hat g_N]$ holds the **nominal** spin axes. The wheels act on the hub with $-G_s u$. Each
-wheel torque is limited to $\pm u_{\max}$ by the reaction wheel model. $L_{\max}$ defaults to $u_{\max}$, which
-every axis can reach with the 4-wheel layout.
+wheel torque is limited to $\pm u_{\max}$ by the reaction wheel model. With `body_torque_max: null`, $L_{\max}$ is
+computed from the nominal axes as $L_{\max} = u_{\max} / \max_{c \in \{\pm 1\}^3} \lVert G_s^{+} c \rVert_\infty$,
+about 0.82 $u_{\max}$ for the current layout. The allocation is linear, so the worst case of the action box lies at a
+corner, and every action in $[-1, 1]^3$ is reachable without clipping a wheel. The earlier default
+$L_{\max} = u_{\max}$ is reachable about each single axis, but not for the combined box: action $[1, 1, 1]$ needs
+1.22 $u_{\max}$ on one wheel, and about 1.5 % of uniformly random actions saturated a wheel, which distorts the
+torque direction. A number in `body_torque_max` overrides the computed value.
 
 | | A: body torque + allocation | B: wheel torques |
 |---|---|---|
@@ -183,11 +188,12 @@ criterion as the settling metric.
 
 ## 7. Verification
 
-Unit tests (`pytest`, 30 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
+Unit tests (`pytest`, 31 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
 
 - Gymnasium API compliance for both action types and with frame stacking
 - Quaternion observation: unit norm, $q_0 \ge 0$, $2\arccos q_0$ equals the error angle
 - Default action is the body torque (14 inputs); allocation delivers exactly the commanded hub torque with minimum norm (reference for `rwMotorTorque`); a positive body torque command increases the rate about that axis (sign contract for the Basilisk sim)
+- With the computed $L_{\max}$, every action in $[-1, 1]^3$ maps to wheel torques within $\pm u_{\max}$
 - Monte Carlo runner returns one row of metrics per seeded episode (stand-in zero-torque controller; PD baseline: WP 3400, teammate)
 - Goal bonus only at rest; progress term telescopes to zero for a back-and-forth slew; termination on spin-up
 - `max_rate: auto` resolves to 1.5 × the max. achievable body rate; the stand-in simulator enforces the wheel speed limit as Basilisk does, and the saturation penalty triggers under constant full torque

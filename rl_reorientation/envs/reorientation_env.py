@@ -12,6 +12,7 @@ Action space (WP 2200): normalized body control torque a in [-1, 1]^3, L = a * L
 Reward       (WP 2300): see rl_reorientation/envs/reward.py
 """
 
+import itertools
 from collections import deque
 
 import gymnasium as gym
@@ -22,7 +23,7 @@ from rl_reorientation.attitude import (mrp_add, mrp_shadow, mrp_to_quat, princip
                                        random_mrp_with_angle, random_unit_vector)
 from rl_reorientation.envs.reward import compute_reward
 from rl_reorientation.sim import BasiliskReorientationSim, Perturbation, sample_perturbation
-from rl_reorientation.sim.allocation import rw_axes_matrix
+from rl_reorientation.sim.allocation import allocate_body_torque, rw_axes_matrix
 
 # Phase used when no curriculum phase is given (large-angle rest-to-rest)
 DEFAULT_PHASE = {
@@ -48,6 +49,17 @@ def max_body_rate(sc_cfg):
     omega_max = float(rw["omega_max_rpm"]) * 2.0 * np.pi / 60.0
     h = float(rw["Js"]) * omega_max * np.sum(np.abs(Gs), axis=1)
     return float(np.max(h / np.diag(np.asarray(sc_cfg["hub"]["inertia"], dtype=float))))
+
+
+def max_body_torque(u_max, Gs):
+    """
+    Largest L_max for which every action in [-1, 1]^3 is reachable without clipping a wheel:
+    L_max = u_max / max over the 8 corners c in {-1, 1}^3 of ||allocate_body_torque(c, Gs)||_inf.
+    The allocation is linear, so the worst case of the action box lies at a corner.
+    """
+    worst = max(np.max(np.abs(allocate_body_torque(np.array(c), Gs)))
+                for c in itertools.product((-1.0, 1.0), repeat=3))
+    return float(u_max / worst)
 
 
 class ReorientationEnv(gym.Env):
@@ -80,7 +92,12 @@ class ReorientationEnv(gym.Env):
         # Physical command = normalized action * action_scale
         if self.action_type == "body_torque":
             self.action_dim = 3
-            self.action_scale = float(self.env_cfg["action"].get("body_torque_max") or self.sim.u_max)  # L_max
+            body_torque_max = self.env_cfg["action"].get("body_torque_max")
+            if body_torque_max is None:   # L_max from the NOMINAL axes, so the whole action box is reachable
+                Gs = rw_axes_matrix(self.sc_cfg["reaction_wheels"]["spin_axes_B"])
+                self.action_scale = max_body_torque(self.sim.u_max, Gs)
+            else:
+                self.action_scale = float(body_torque_max)
         elif self.action_type == "wheel_torque":
             self.action_dim = self.n_wheels
             self.action_scale = self.sim.u_max
