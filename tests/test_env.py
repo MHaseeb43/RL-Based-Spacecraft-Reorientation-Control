@@ -8,7 +8,7 @@ import pytest
 from gymnasium.utils.env_checker import check_env
 
 from rl_reorientation import attitude as att
-from rl_reorientation.config import load_project_config
+from rl_reorientation.config import load_project_config, load_yaml
 from rl_reorientation.envs import ReorientationEnv
 from rl_reorientation.evaluation.monte_carlo import monte_carlo
 from rl_reorientation.sim import BasiliskReorientationSim, SimState
@@ -151,6 +151,16 @@ def test_termination_on_spin_up():
         steps += 1
     assert terminated and not truncated
     assert info["reward_terms"]["termination"] == -config["env"]["termination"]["penalty"]
+
+
+def test_planning_horizon_covers_braking():
+    """Horizon dt/(1-gamma) must exceed the time to brake from 0.1 rad/s about the axis with the largest inertia."""
+    env, config = make_env()
+    J_max = np.max(np.diag(config["spacecraft"]["hub"]["inertia"]))
+    t_brake = 0.1 * J_max / env.action_scale
+    for algo in ("sac", "ppo"):
+        gamma = load_yaml(f"algorithms/{algo}.yaml")["hyperparameters"]["gamma"]
+        assert config["env"]["simulation"]["dt"] / (1.0 - gamma) > t_brake
 
 
 def test_monte_carlo_with_uncertainty():

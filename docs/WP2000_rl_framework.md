@@ -32,14 +32,14 @@ reaction wheel motor torques. Basilisk integrates the dynamics with a finer step
 | Dynamics randomization | one perturbation sample per episode (inertia, disturbance torque) | `configs/uncertainty.yaml` |
 | Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state) | `termination` |
 | Truncation | time limit reached. Reported as `truncated`, so SB3 bootstraps the value and doesn't treat it as terminal | – |
-| Discount | $\gamma$ (algorithm config, currently 0.99) | `configs/algorithms/*.yaml` |
+| Discount | $\gamma = 0.998$ (horizon ≈ 50 s, see below) | `configs/algorithms/*.yaml` |
 
-**Time step and discount (open point).** The effective planning horizon is about $\Delta t/(1-\gamma)$. That's
-10 s for 0.1 s and 0.99. With the placeholder spacecraft, a full-torque braking phase lasts on the order of 10–20 s.
-The agent may then brake too late and overshoot. Once the Bevo2-Sat parameters are known, compute the braking time
-$\omega_{\max}/\dot\omega_{\max}$ and choose $\Delta t$ and $\gamma$ so the horizon covers it, for example $\gamma = 0.995$
-at 0.1 s (20 s) or $\Delta t = 0.5$ s at 0.99 (50 s). For reference, Elkins et al. used about 11 Hz and Retagne et
-al. 0.1 Hz.
+**Time step and discount (decision).** The effective planning horizon is about $\Delta t/(1-\gamma)$. With
+$\Delta t = 0.1$ s, the previous $\gamma = 0.99$ looked only about 10 s ahead. Braking from 0.1 rad/s with the
+placeholder spacecraft takes about 24 s, so the agent would brake too late and overshoot. We keep $\Delta t = 0.1$ s
+and set $\gamma = 0.998$ for SAC and PPO: horizon ≈ $0.1/(1-0.998)$ = 50 s > braking time (~24 s). Re-check the
+braking time $\omega_{\max}/\dot\omega_{\max}$ once the Bevo2-Sat parameters are known
+(`test_planning_horizon_covers_braking`). For reference, Elkins et al. used about 11 Hz and Retagne et al. 0.1 Hz.
 
 ---
 
@@ -174,14 +174,14 @@ criterion as the settling metric.
 | $u_{\max}$, $\Omega_{\max}$, $J$, wheel layout | placeholders | WP 3100 (Bevo2-Sat) | take from Basilisk example |
 | $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | 0.1, 0.2 rad/s | max. achievable rate with Bevo2-Sat wheels | set $\omega_{\text{lim}}$ ≈ 1.5–2 × max. slew rate, $\omega_s$ ≈ max. slew rate |
 | Disturbance magnitudes | 1e-5 N·m | $u_{\max}$ of Bevo2-Sat | a few % of $u_{\max}$ |
-| $\Delta t$, $\gamma$ | 0.1 s, 0.99 | braking time (Sec. 2) | decide jointly with WP 4000 |
+| $\Delta t$, $\gamma$ | 0.1 s, 0.998 | braking time (Sec. 2) | re-check horizon > braking time with Bevo2-Sat |
 | Reward weights | Sec. 5 | training results | tune in WP 4000 |
 
 ---
 
 ## 7. Verification
 
-Unit tests (`pytest`, 29 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
+Unit tests (`pytest`, 28 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
 
 - Gymnasium API compliance for both action types and with frame stacking
 - Quaternion observation: unit norm, $q_0 \ge 0$, $2\arccos q_0$ equals the error angle
