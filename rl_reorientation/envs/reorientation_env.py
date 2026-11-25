@@ -22,6 +22,7 @@ from rl_reorientation.attitude import (mrp_add, mrp_shadow, mrp_to_quat, princip
                                        random_mrp_with_angle, random_unit_vector)
 from rl_reorientation.envs.reward import compute_reward
 from rl_reorientation.sim import BasiliskReorientationSim, Perturbation, sample_perturbation
+from rl_reorientation.sim.allocation import rw_axes_matrix
 
 # Phase used when no curriculum phase is given (large-angle rest-to-rest)
 DEFAULT_PHASE = {
@@ -34,6 +35,19 @@ DEFAULT_PHASE = {
 
 OBS_BOUND = 2.0
 ATTITUDE_DIMS = {"quaternion": 4, "mrp": 3}
+MAX_RATE_FACTOR = 1.5   # termination.max_rate: auto -> 1.5 x max achievable body rate
+
+
+def max_body_rate(sc_cfg):
+    """
+    Largest body rate [rad/s] the wheels can produce about a principal axis, starting from rest.
+    For each axis e_k: h_k = Js * Omega_max * sum_i |g_i . e_k|,  rate_k = h_k / J_kk.
+    """
+    rw = sc_cfg["reaction_wheels"]
+    Gs = rw_axes_matrix(rw["spin_axes_B"])
+    omega_max = float(rw["omega_max_rpm"]) * 2.0 * np.pi / 60.0
+    h = float(rw["Js"]) * omega_max * np.sum(np.abs(Gs), axis=1)
+    return float(np.max(h / np.diag(np.asarray(sc_cfg["hub"]["inertia"], dtype=float))))
 
 
 class ReorientationEnv(gym.Env):
@@ -72,6 +86,15 @@ class ReorientationEnv(gym.Env):
             self.action_scale = self.sim.u_max
         else:
             raise ValueError("action.type must be 'body_torque' or 'wheel_torque'")
+
+        # Termination limit: "auto" -> MAX_RATE_FACTOR x max achievable body rate. Resolved copy, config untouched.
+        term_cfg = self.env_cfg.get("termination")
+        self.max_rate = None
+        self.term_cfg = None
+        if term_cfg is not None:
+            max_rate = term_cfg["max_rate"]
+            self.max_rate = MAX_RATE_FACTOR * max_body_rate(self.sc_cfg) if max_rate == "auto" else float(max_rate)
+            self.term_cfg = {**term_cfg, "max_rate": self.max_rate}
 
         self.stack_frames = int(obs_cfg.get("stack_frames", 1))
         frame_dim = ATTITUDE_DIMS[obs_cfg["attitude"]] + 3 * obs_cfg["include_rate"] \
@@ -127,7 +150,7 @@ class ReorientationEnv(gym.Env):
         angle_deg = np.rad2deg(principal_angle(self.state.sigma_BR))
         reward, terms, terminated = compute_reward(
             angle_deg, self.prev_angle_deg, action, self.state.omega_BR_B, self.state.wheel_speeds,
-            self.sim.omega_max, self.env_cfg["reward"], self.env_cfg.get("termination"))
+            self.sim.omega_max, self.env_cfg["reward"], self.term_cfg)
         self.prev_angle_deg = angle_deg
         self.prev_action = action
 

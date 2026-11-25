@@ -30,7 +30,7 @@ reaction wheel motor torques. Basilisk integrates the dynamics with a finer step
 | Episode length | up to `max_steps` (3000 steps = 300 s), set per curriculum phase | `simulation.max_steps` |
 | Initial state | random target attitude $\sigma_{RN}$; initial error angle $\varphi_0$ from the phase range about a uniformly random axis; $\omega_0 = 0$, wheels at rest | curriculum phase |
 | Dynamics randomization | one perturbation sample per episode (inertia, disturbance torque) | `configs/uncertainty.yaml` |
-| Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state) | `termination` |
+| Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state); $\omega_{\text{lim}}$ = `max_rate: auto` = 1.5 × max. achievable body rate | `termination` |
 | Truncation | time limit reached. Reported as `truncated`, so SB3 bootstraps the value and doesn't treat it as terminal | – |
 | Discount | $\gamma = 0.998$ (horizon ≈ 50 s, see below) | `configs/algorithms/*.yaml` |
 
@@ -66,7 +66,9 @@ $$
   $\Delta\omega \approx J^{-1} L\,\Delta t$. Past states alone show only the effect. Secondary benefits: it supports
   smooth torque profiles together with the effort penalty, and it covers any delay between command and applied
   torque. Its value will be checked by training with and without it (`include_prev_action`).
-- Values are clipped to ±2 to match the declared observation space. Termination limits the rate before clipping matters.
+- Values are clipped to ±2 to match the declared observation space. With `max_rate: auto` the wheels can reach rates
+  above $2\omega_s$ = 0.2 rad/s about some axes (up to 0.35 rad/s about z for the placeholder spacecraft), which are
+  then clipped. Revisit $\omega_s$ with the Bevo2-Sat parameters (Sec. 6).
 - **Conversion.** Basilisk provides the MRP error $\sigma_{BR}$ (shadow set, $|\sigma| \le 1$). The quaternion is
   $q_0 = \frac{1-\sigma^2}{1+\sigma^2},\; \mathbf q = \frac{2\sigma}{1+\sigma^2}$ (equivalent to
   `RigidBodyKinematics.MRP2EP`). $q_0 \ge 0$ follows automatically from $|\sigma| \le 1$. The principal error angle
@@ -139,7 +141,7 @@ criterion as the settling metric.
 | Effort | $w_u$ | 0.01 | low control effort; suppresses jerky commands (Elkins 2022) |
 | Rate | $w_\omega$ | 0 (off) | optional extra damping if overshoot appears in training |
 | Wheel saturation | $w_s$ | 0.1 per step | keep wheels below 90 % of max speed |
-| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ = 0.2 rad/s |
+| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 1.5 × max. achievable body rate, 0.53 rad/s for the placeholder spacecraft) |
 
 **Design rationale.**
 - **The progress term can't be exploited by oscillating.** It is potential-based with $\Phi = -w_p\varphi$
@@ -172,7 +174,7 @@ criterion as the settling metric.
 | Parameter | Current | Depends on | Action |
 |---|---|---|---|
 | $u_{\max}$, $\Omega_{\max}$, $J$, wheel layout | placeholders | WP 3100 (Bevo2-Sat) | take from Basilisk example |
-| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | 0.1, 0.2 rad/s | max. achievable rate with Bevo2-Sat wheels | set $\omega_{\text{lim}}$ ≈ 1.5–2 × max. slew rate, $\omega_s$ ≈ max. slew rate |
+| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | 0.1 rad/s, auto (0.53 rad/s) | max. achievable rate with Bevo2-Sat wheels | $\omega_{\text{lim}}$ follows the wheels automatically ($h_k = J_s\Omega_{\max}\sum_i \lvert\hat g_i\cdot\hat e_k\rvert$, rate $h_k/J_{kk}$, × 1.5); set $\omega_s$ ≈ max. slew rate |
 | Disturbance magnitudes | 1e-5 N·m | $u_{\max}$ of Bevo2-Sat | a few % of $u_{\max}$ |
 | $\Delta t$, $\gamma$ | 0.1 s, 0.998 | braking time (Sec. 2) | re-check horizon > braking time with Bevo2-Sat |
 | Reward weights | Sec. 5 | training results | tune in WP 4000 |
@@ -181,12 +183,13 @@ criterion as the settling metric.
 
 ## 7. Verification
 
-Unit tests (`pytest`, 28 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
+Unit tests (`pytest`, 30 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
 
 - Gymnasium API compliance for both action types and with frame stacking
 - Quaternion observation: unit norm, $q_0 \ge 0$, $2\arccos q_0$ equals the error angle
 - Default action is the body torque (14 inputs); allocation delivers exactly the commanded hub torque with minimum norm (reference for `rwMotorTorque`); a positive body torque command increases the rate about that axis (sign contract for the Basilisk sim)
 - Monte Carlo runner returns one row of metrics per seeded episode (stand-in zero-torque controller; PD baseline: WP 3400, teammate)
 - Goal bonus only at rest; progress term telescopes to zero for a back-and-forth slew; termination on spin-up
+- `max_rate: auto` resolves to 1.5 × the max. achievable body rate; the stand-in simulator enforces the wheel speed limit as Basilisk does, and the saturation penalty triggers under constant full torque
 - Inertia samples stay within ±10/20/30 % and are physically valid; periodic disturbance averages to the constant part
 

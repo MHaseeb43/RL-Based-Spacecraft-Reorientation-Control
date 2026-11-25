@@ -67,7 +67,8 @@ def test_progress_telescopes(config):
 
 
 def test_termination(config):
-    cfg, term = config["env"]["reward"], config["env"]["termination"]
+    cfg = config["env"]["reward"]
+    term = {**config["env"]["termination"], "max_rate": 0.1}   # compute_reward gets the env-resolved number
     fast = np.array([term["max_rate"] * 1.01, 0.0, 0.0])
     r, terms, terminated = compute_reward(10.0, 10.0, np.zeros(4), fast, np.zeros(4), 600.0, cfg, term)
     assert terminated and terms["termination"] == -term["penalty"]

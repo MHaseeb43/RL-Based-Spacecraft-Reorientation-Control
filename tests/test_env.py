@@ -10,6 +10,7 @@ from gymnasium.utils.env_checker import check_env
 from rl_reorientation import attitude as att
 from rl_reorientation.config import load_project_config, load_yaml
 from rl_reorientation.envs import ReorientationEnv
+from rl_reorientation.envs.reorientation_env import max_body_rate
 from rl_reorientation.evaluation.monte_carlo import monte_carlo
 from rl_reorientation.sim import BasiliskReorientationSim, SimState
 from rl_reorientation.sim.allocation import allocate_body_torque, rw_axes_matrix
@@ -20,6 +21,7 @@ class FakeSim(BasiliskReorientationSim):
     Rigid body + reaction wheels, explicit Euler with substeps (no gyroscopic terms).
     Follows the step() interface contract of BasiliskReorientationSim: body torque commands are split
     with the nominal wheel axes (as rwMotorTorque), the true (possibly misaligned) axes act on the hub.
+    Wheel speed limit as in Basilisk: a motor torque that would push |Omega_i| beyond omega_max is set to 0.
     """
 
     def reset(self, sigma_BN, omega_BN_B, sigma_RN, perturbation, wheel_speeds=None):
@@ -36,16 +38,19 @@ class FakeSim(BasiliskReorientationSim):
         u_cmd = allocate_body_torque(cmd, self.Gs_nominal) if self.control == "body_torque" else cmd
         u = np.clip(u_cmd, -self.u_max, self.u_max)                            # RW effector torque limit
         n_sub = int(round(self.dt / self.integration_dt))
+        u_sum = np.zeros(self.n_wheels)
         for _ in range(n_sub):
+            u_app = np.where(np.abs(self.Omega + self.integration_dt * u / self.Js) > self.omega_max, 0.0, u)
             s = self.sigma
             B = (1 - s @ s) * np.eye(3) + 2 * att.tilde(s) + 2 * np.outer(s, s)
             self.sigma = att.mrp_shadow(s + self.integration_dt * 0.25 * B @ self.omega)
-            tau = -self.Gs @ u + self.p.external_torque(self.t)
+            tau = -self.Gs @ u_app + self.p.external_torque(self.t)
             self.omega = self.omega + self.integration_dt * np.linalg.solve(self.J, tau)
-            self.Omega = self.Omega + self.integration_dt * u / self.Js
+            self.Omega = self.Omega + self.integration_dt * u_app / self.Js
+            u_sum += u_app
             self.t += self.integration_dt
         self.t = round(self.t, 9)
-        return self._state(u)
+        return self._state(u_sum / n_sub)                                      # mean applied torque
 
     def _state(self, u):
         sigma_BR = att.mrp_error(self.sigma, self.sigma_RN)
@@ -142,15 +147,42 @@ def test_wheel_torque_option():
 
 
 def test_termination_on_spin_up():
-    env, config = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
+    """Wheels saturate in FakeSim, so an explicit small max_rate (numeric override of auto) is used."""
+    config = load_project_config()
+    config["env"]["termination"]["max_rate"] = 0.02
+    env, _ = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000}, config)
+    assert env.max_rate == 0.02
     env.reset(seed=0)
     terminated, steps = False, 0
     action = np.array([1.0, 0.0, 0.0])                    # full torque about x spins the spacecraft up
-    while not terminated and steps < 50000:
+    while not terminated and steps < 5000:
         _, reward, terminated, truncated, info = env.step(action)
         steps += 1
     assert terminated and not truncated
     assert info["reward_terms"]["termination"] == -config["env"]["termination"]["penalty"]
+
+
+def test_max_rate_auto():
+    env, config = make_env()
+    assert config["env"]["termination"]["max_rate"] == "auto"     # resolved on the env, config not mutated
+    achievable = max_body_rate(config["spacecraft"])
+    assert achievable < env.max_rate < 2.0 * achievable
+    assert env.term_cfg["max_rate"] == env.max_rate
+
+
+def test_wheel_speed_limit_and_saturation_penalty():
+    """Constant full torque: wheels stop at omega_max (as in Basilisk) and the saturation penalty triggers."""
+    env, _ = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
+    env.reset(seed=0)
+    action = np.array([1.0, 0.0, 0.0])
+    penalized, max_speed = False, 0.0
+    for _ in range(1000):
+        _, _, terminated, _, info = env.step(action)
+        assert not terminated
+        max_speed = max(max_speed, np.max(np.abs(info["wheel_speeds"])))
+        penalized = penalized or info["reward_terms"]["wheel_saturation"] < 0.0
+    assert penalized
+    assert max_speed <= env.sim.omega_max
 
 
 def test_planning_horizon_covers_braking():

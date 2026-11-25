@@ -146,7 +146,8 @@ controllers can be evaluated on identical scenarios. PD baseline: WP 3400 (teamm
 
 > The spacecraft parameters in `configs/spacecraft.yaml` are generic small-satellite placeholders.
 > They will be replaced with the **Bevo2-Sat** configuration from the Basilisk example
-> `scenarioAttitudeConstraintViolation`. Then also rescale the disturbance magnitudes and `termination.max_rate`.
+> `scenarioAttitudeConstraintViolation`. Then also rescale the disturbance magnitudes (`termination.max_rate: auto`
+> follows the wheel configuration automatically).
 
 ## Conventions
 
