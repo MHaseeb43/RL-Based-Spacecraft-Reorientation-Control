@@ -82,7 +82,7 @@ def test_default_action_is_body_torque():
     env, _ = make_env()
     assert env.action_type == "body_torque" and env.sim.control == "body_torque"
     assert env.action_space.shape == (3,)
-    assert env.observation_space.shape == (14,)          # 4 + 3 + 4 wheels + 3 previous action
+    assert env.observation_space.shape == (13,)          # 4 + 3 + 3 wheels + 3 previous action
 
 
 

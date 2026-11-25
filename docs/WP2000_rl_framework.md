@@ -55,11 +55,11 @@ $$
 | Component | Dim | Normalization | Why |
 |---|---|---|---|
 | Error quaternion $q_{BR}$ (scalar first, $q_0 \ge 0$) | 4 | unit norm | attitude error relative to the target. The supervisor requires quaternions. Fixing $q_0 \ge 0$ removes the $q$/$-q$ ambiguity and always describes the short rotation |
-| Rate error $\omega_{BR}^B$ | 3 | ÷ $\omega_s$ (`rate_scale: auto` = max. achievable rate / 2 = 0.177 rad/s) | needed to brake; together with $q$ this is the full rigid-body state |
+| Rate error $\omega_{BR}^B$ | 3 | ÷ $\omega_s$ (`rate_scale: auto` = max. achievable rate / 2 = 0.088 rad/s) | needed to brake; together with $q$ this is the full rigid-body state |
 | Wheel speeds $\Omega$ | N | ÷ $\Omega_{\max}$ | wheels have a speed limit (saturation). Stored wheel momentum also shapes the hub dynamics through the gyroscopic term |
 | Previous action $a_{t-1}$ | $n_a$ = 3 | already in [−1, 1] | see "Why the previous action" below |
 
-- With body-torque actions and 4 wheels, the frame has **14** inputs (15 with the wheel-torque option).
+- With 3 reaction wheels (one per body axis), the frame has **13** inputs (4 + 3 + 3 + 3) for both action types.
 - **Why the previous action** (question from the supervisor). With a single frame and no actuator delay, it isn't
   strictly needed for the Markov property. Its main purpose is to work with stacking: to infer the unknown inertia
   from the response, the agent needs both the change in rate and the torque that caused it,
@@ -68,10 +68,10 @@ $$
   torque. Its value will be checked by training with and without it (`include_prev_action`).
 - Values are clipped to ±2 to match the declared observation space. **Rate normalization:** the max. achievable
   body rate is $\omega_{\text{reach}} = \max_k h_k / J_{kk}$ with $h_k = J_s\Omega_{\max}\sum_i \lvert\hat g_i\cdot\hat e_k\rvert$,
-  0.354 rad/s about z for the placeholder spacecraft. A fixed $\omega_s$ = 0.1 rad/s would clip every rate above
-  0.2 rad/s. `rate_scale: auto` sets $\omega_s = \omega_{\text{reach}}/2$ = 0.177 rad/s, so the whole physically
-  reachable range with nominal inertia maps into [−2, 2] and the rate observation is never clipped. In practice the
-  episode terminates at 0.25 rad/s (Sec. 5), well below the clip at $2\omega_s$, which also covers the larger
+  0.177 rad/s about z for the placeholder spacecraft with 3 wheels. `rate_scale: auto` sets
+  $\omega_s = \omega_{\text{reach}}/2$ = 0.088 rad/s, so the whole physically reachable range with nominal inertia
+  maps into [−2, 2] and the rate observation is never clipped. In practice the episode terminates at 0.124 rad/s
+  (Sec. 5), below the clip at $2\omega_s$ = 0.177 rad/s, which also covers the larger
   rates reachable with −30 % inertia. A number in `rate_scale` overrides the computed value.
 - **Conversion.** Basilisk provides the MRP error $\sigma_{BR}$ (shadow set, $|\sigma| \le 1$). The quaternion is
   $q_0 = \frac{1-\sigma^2}{1+\sigma^2},\; \mathbf q = \frac{2\sigma}{1+\sigma^2}$ (equivalent to
@@ -102,18 +102,18 @@ $$
 $G_s = [\hat g_1 \dots \hat g_N]$ holds the **nominal** spin axes. The wheels act on the hub with $-G_s u$. Each
 wheel torque is limited to $\pm u_{\max}$ by the reaction wheel model. With `body_torque_max: null`, $L_{\max}$ is
 computed from the nominal axes as $L_{\max} = u_{\max} / \max_{c \in \{\pm 1\}^3} \lVert G_s^{+} c \rVert_\infty$,
-about 0.82 $u_{\max}$ for the current layout. The allocation is linear, so the worst case of the action box lies at a
-corner, and every action in $[-1, 1]^3$ is reachable without clipping a wheel. The earlier default
-$L_{\max} = u_{\max}$ is reachable about each single axis, but not for the combined box: action $[1, 1, 1]$ needs
-1.22 $u_{\max}$ on one wheel, and about 1.5 % of uniformly random actions saturated a wheel, which distorts the
-torque direction. A number in `body_torque_max` overrides the computed value.
+which gives exactly $u_{\max}$ for the current layout of 3 orthogonal wheels: each wheel serves one body axis, so
+every action in $[-1, 1]^3$ is reachable. The allocation is linear, so the worst case of the action box lies at a
+corner. The computation matters for skewed or redundant layouts: with the earlier tetrahedral 4-wheel layout it gave
+0.82 $u_{\max}$, because action $[1, 1, 1]$ needed 1.22 $u_{\max}$ on one wheel. A number in `body_torque_max`
+overrides the computed value.
 
 | | A: body torque + allocation | B: wheel torques |
 |---|---|---|
-| Size | 3 | N (4) |
+| Size | 3 | N (3) |
 | Literature | Retagne 2024 (`rwMotorTorque`), Elkins 2022, example code | – |
 | Learning difficulty | smaller, directly physical action | larger action space; agent must also learn the allocation |
-| Wheel redundancy | fixed minimum-norm allocation, null space unused | agent could use the null space of $G_s$ to manage wheel speeds |
+| Wheel redundancy | none with 3 orthogonal wheels: the allocation is the exact inverse of $G_s$ | none: $G_s$ has no null space with 3 wheels |
 | Basilisk | standard FSW chain: body torque → `rwMotorTorque` → wheels | `ArrayMotorTorqueMsg` directly |
 | Baseline comparison | a classical controller outputs the same body torque through the same allocation, so the comparison is like for like | a classical controller needs its own allocation |
 
@@ -150,7 +150,7 @@ criterion as the settling metric.
 | Effort | $w_u$ | 0.01 | low control effort; suppresses jerky commands (Elkins 2022) |
 | Rate | $w_\omega$ | 0 (off) | optional extra damping if overshoot appears in training |
 | Wheel saturation | $w_s$ | 0.1 per step | keep wheels below 90 % of max speed |
-| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 0.7 × max. achievable body rate, 0.25 rad/s for the placeholder spacecraft) |
+| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 0.7 × max. achievable body rate, 0.124 rad/s for the placeholder spacecraft) |
 
 **Design rationale.**
 - **The progress term can't be exploited by oscillating.** It is close to potential-based shaping with
@@ -163,16 +163,20 @@ criterion as the settling metric.
   that Elkins et al. observed with PPO.
 - **Effort in the reward vs. the metric.** The reward's effort term uses $\sum|a_i|$ on the 3 normalized body
   torques, while the evaluation metric uses the applied wheel torques (L1/L2). The difference is intentional.
-- **Termination threshold.** `max_rate: auto` = 0.7 × $\omega_{\text{reach}}$ = 0.25 rad/s. It terminates runaway
+- **Termination threshold.** `max_rate: auto` = 0.7 × $\omega_{\text{reach}}$ = 0.124 rad/s. It terminates runaway
   spin-ups and must stay **below** the max. achievable rate: the wheels can't spin the spacecraft faster than
-  $\omega_{\text{reach}}$ (0.354 rad/s), so a threshold above it (such as the earlier 1.5 × $\omega_{\text{reach}}$)
-  never triggers. The factor is chosen for the ±30 % inertia range:
-  - **Not too low.** A time-optimal rest-to-rest slew of 180° peaks at $\sqrt{\alpha_k \pi}$ with
-    $\alpha_k = L_{\max}/J_{kk}$: 0.17 rad/s about z with nominal inertia, and 0.206 rad/s with −30 % on $J_{zz}$.
-    0.25 rad/s leaves a 20 % margin over that hard slew, so legitimate maneuvers aren't terminated.
-  - **Not too high.** With +30 % inertia the max. achievable rate drops to $\omega_{\text{reach}}/1.3$ = 0.272 rad/s.
-    0.25 rad/s stays below it, so runaway spin-ups still trigger termination. Factors above about 0.77 become
+  $\omega_{\text{reach}}$ (0.177 rad/s about z with 3 wheels), so a threshold above it (such as the earlier
+  1.5 × $\omega_{\text{reach}}$) never triggers.
+  - **Not too high.** With +30 % inertia the max. achievable rate drops to $\omega_{\text{reach}}/1.3$ = 0.136 rad/s.
+    0.124 rad/s stays below it, so runaway spin-ups still trigger termination. Factors above about 0.77 become
     unreachable at +30 % inertia.
+  - **Open point with 3 wheels.** The factor 0.7 was chosen for the tetrahedral 4-wheel layout, where a
+    time-optimal 180° slew stayed 20 % below the limit. With 3 orthogonal wheels each axis has only one wheel's
+    momentum. A time-optimal 180° slew about z would peak at $\sqrt{\alpha_z \pi}$ = 0.19 rad/s
+    ($\alpha_z = L_{\max}/J_{zz}$; 0.23 rad/s with −30 % $J_{zz}$) and is capped by wheel momentum at
+    $\omega_{\text{reach}}$. Any threshold below $\omega_{\text{reach}}$ can therefore terminate a fastest-possible
+    slew about z, so the agent has to keep its z-rate below 0.124 rad/s. Decide in WP 4000 whether to accept this,
+    raise the factor (at most about 0.77) or use a per-axis limit.
 - **The goal requires rest**, as the rest-to-rest scenario does. Otherwise the agent could pass through the target
   at speed and still collect the bonus.
 - **Magnitudes.** Total progress is at most 180 per episode. The goal bonus pays off as soon as the agent settles:
@@ -199,7 +203,7 @@ criterion as the settling metric.
 | Parameter | Current | Depends on | Action |
 |---|---|---|---|
 | $u_{\max}$, $\Omega_{\max}$, $J$, wheel layout | placeholders | WP 3100 (Bevo2-Sat) | take from Basilisk example |
-| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.177, 0.25 rad/s | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.7\,\omega_{\text{reach}}$) |
+| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.088, 0.124 rad/s | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.7\,\omega_{\text{reach}}$) |
 | Disturbance magnitudes | 1e-5 N·m | $u_{\max}$ of Bevo2-Sat | a few % of $u_{\max}$ |
 | $\Delta t$, $\gamma$ | 0.1 s, 0.998 | braking time (Sec. 2) | re-check horizon > braking time with Bevo2-Sat |
 | Reward weights | Sec. 5 | training results | tune in WP 4000 |
@@ -212,7 +216,7 @@ Unit tests (`pytest`, 34 tests, no Basilisk needed; a numpy rigid-body model sta
 
 - Gymnasium API compliance for both action types and with frame stacking
 - Quaternion observation: unit norm, $q_0 \ge 0$, $2\arccos q_0$ equals the error angle
-- Default action is the body torque (14 inputs); allocation delivers exactly the commanded hub torque with minimum norm (reference for `rwMotorTorque`); a positive body torque command increases the rate about that axis (sign contract for the Basilisk sim)
+- Default action is the body torque (13 inputs with 3 wheels); allocation delivers exactly the commanded hub torque with minimum norm (reference for `rwMotorTorque`); a positive body torque command increases the rate about that axis (sign contract for the Basilisk sim)
 - With the computed $L_{\max}$, every action in $[-1, 1]^3$ maps to wheel torques within $\pm u_{\max}$
 - Monte Carlo runner returns one row of metrics per seeded episode (stand-in zero-torque controller; PD baseline: WP 3400, teammate)
 - Goal bonus only at rest; progress term telescopes to zero for a back-and-forth slew; termination on spin-up

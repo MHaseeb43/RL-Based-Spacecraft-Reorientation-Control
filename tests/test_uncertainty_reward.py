@@ -50,7 +50,7 @@ def test_periodic_disturbance(config):
 
 def test_reward_goal_requires_rest(config):
     cfg = config["env"]["reward"]
-    zeros = np.zeros(4)
+    zeros = np.zeros(3)
     _, at_rest, _ = compute_reward(0.1, 0.1, zeros, np.zeros(3), zeros, 600.0, cfg)
     _, moving, _ = compute_reward(0.1, 0.1, zeros, np.array([0.05, 0, 0]), zeros, 600.0, cfg)
     assert at_rest["goal"] == cfg["goal_bonus"]
@@ -61,7 +61,7 @@ def test_progress_telescopes(config):
     """Slewing back and forth earns no net progress reward."""
     cfg = config["env"]["reward"]
     angles = [90.0, 60.0, 80.0, 40.0, 70.0, 90.0]
-    total = sum(compute_reward(a, p, np.zeros(4), np.zeros(3), np.zeros(4), 600.0, cfg)[1]["progress"]
+    total = sum(compute_reward(a, p, np.zeros(3), np.zeros(3), np.zeros(3), 600.0, cfg)[1]["progress"]
                 for p, a in zip(angles[:-1], angles[1:]))
     assert total == pytest.approx(0.0)
 
@@ -70,7 +70,7 @@ def test_termination(config):
     cfg = config["env"]["reward"]
     term = {**config["env"]["termination"], "max_rate": 0.1}   # compute_reward gets the env-resolved number
     fast = np.array([term["max_rate"] * 1.01, 0.0, 0.0])
-    r, terms, terminated = compute_reward(10.0, 10.0, np.zeros(4), fast, np.zeros(4), 600.0, cfg, term)
+    r, terms, terminated = compute_reward(10.0, 10.0, np.zeros(3), fast, np.zeros(3), 600.0, cfg, term)
     assert terminated and terms["termination"] == -term["penalty"]
-    _, _, terminated = compute_reward(10.0, 10.0, np.zeros(4), fast, np.zeros(4), 600.0, cfg, None)
+    _, _, terminated = compute_reward(10.0, 10.0, np.zeros(3), fast, np.zeros(3), 600.0, cfg, None)
     assert not terminated

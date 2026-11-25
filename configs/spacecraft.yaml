@@ -14,10 +14,10 @@ reaction_wheels:
   Js: 1.722e-5                                # [kg m^2] wheel spin-axis inertia
   u_max: 7.0e-4                               # [N m] max motor torque
   omega_max_rpm: 6000.0                       # [rpm] max wheel speed (~628.3 rad/s)
-  # Spin axes in body frame (unit vectors), tetrahedral 4-wheel layout. Remove/add rows to change the layout.
+  # Spin axes in body frame (unit vectors): 3 wheels, one per body axis (same layout as the Basilisk sim
+  # in bsk_sim.py). Remove/add rows to change the layout.
   spin_axes_B:
-    - [ 0.0,     0.0,    -1.0   ]
-    - [ 0.0,    -0.9428,  0.3333]
-    - [ 0.8165,  0.4714,  0.3333]
-    - [-0.8165,  0.4714,  0.3333]
+    - [1.0, 0.0, 0.0]
+    - [0.0, 1.0, 0.0]
+    - [0.0, 0.0, 1.0]
   initial_speed_rpm: 0.0                      # [rpm] initial wheel speed for all wheels
