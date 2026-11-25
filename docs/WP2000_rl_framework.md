@@ -149,10 +149,16 @@ criterion as the settling metric.
 | Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 1.5 × max. achievable body rate, 0.53 rad/s for the placeholder spacecraft) |
 
 **Design rationale.**
-- **The progress term can't be exploited by oscillating.** It is potential-based with $\Phi = -w_p\varphi$
-  (Ng et al. 1999). Its undiscounted sum is $w_p(\varphi_0 - \varphi_T)$, independent of the path. Under
+- **The progress term can't be exploited by oscillating.** It is close to potential-based shaping with
+  $\Phi = -w_p\varphi$ (Ng et al. 1999), but not identical: exact policy invariance needs $\gamma\Phi(s') - \Phi(s)$.
+  Our term equals that plus a small extra penalty,
+  $w_p(\varphi_{t-1} - \varphi_t) = \big[\gamma\Phi(s_t) - \Phi(s_{t-1})\big] - w_p(1-\gamma)\varphi_t$,
+  which only adds a mild push toward small error (0.002 per degree and step at $\gamma = 0.998$). The telescoping
+  argument still holds: the undiscounted sum is $w_p(\varphi_0 - \varphi_T)$, independent of the path, and under
   discounting, moving away first and coming back later is a net loss. This addresses the back-and-forth slewing
   that Elkins et al. observed with PPO.
+- **Effort in the reward vs. the metric.** The reward's effort term uses $\sum|a_i|$ on the 3 normalized body
+  torques, while the evaluation metric uses the applied wheel torques (L1/L2). The difference is intentional.
 - **The goal requires rest**, as the rest-to-rest scenario does. Otherwise the agent could pass through the target
   at speed and still collect the bonus.
 - **Magnitudes.** Total progress is at most 180 per episode. The goal bonus pays off as soon as the agent settles:

@@ -25,12 +25,13 @@ def compute_reward(angle_deg, prev_angle_deg, action, omega_BR_B, wheel_speeds, 
     Args:
         angle_deg: current principal attitude error [deg]
         prev_angle_deg: principal attitude error at the previous step [deg]
-        action: (N,) normalized wheel torque command in [-1, 1]
+        action: (n_a,) normalized action (3 body torques by default, N wheel torques in wheel_torque mode)
         omega_BR_B: (3,) rate error [rad/s]
         wheel_speeds: (N,) wheel speeds [rad/s]
         omega_max: max wheel speed [rad/s]
         cfg: `reward` block of configs/env.yaml
-        term_cfg: `termination` block of configs/env.yaml (None = never terminate)
+        term_cfg: `termination` block with max_rate resolved to a number (ReorientationEnv.term_cfg),
+            None = never terminate
     Returns:
         reward (float), terms (dict) for logging, terminated (bool)
     """
