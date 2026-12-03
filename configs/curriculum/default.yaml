@@ -10,26 +10,26 @@ phases:
     timesteps: 300000
     initial_angle_deg: [0.0, 30.0]
     initial_rate_deg_s: [0.0, 0.0]
-    max_steps: 1500
+    max_steps: 300                 # 150 s at dt = 0.5 s
     uncertainty_scale: 0.0
 
   - name: "2 - large-angle slews, nominal model"
     timesteps: 700000
     initial_angle_deg: [0.0, 180.0]
     initial_rate_deg_s: [0.0, 0.0]
-    max_steps: 3000
+    max_steps: 600                 # 300 s at dt = 0.5 s
     uncertainty_scale: 0.0
 
   - name: "3 - large-angle slews, +/-10 % MOI, disturbances"
     timesteps: 500000
     initial_angle_deg: [0.0, 180.0]
     initial_rate_deg_s: [0.0, 0.0]
-    max_steps: 3000
+    max_steps: 600                 # 300 s at dt = 0.5 s
     uncertainty_scale: 0.333
 
   - name: "4 - large-angle slews, +/-30 % MOI, full disturbances"
     timesteps: 1000000
     initial_angle_deg: [0.0, 180.0]
     initial_rate_deg_s: [0.0, 0.0]
-    max_steps: 3000
+    max_steps: 600                 # 300 s at dt = 0.5 s
     uncertainty_scale: 1.0

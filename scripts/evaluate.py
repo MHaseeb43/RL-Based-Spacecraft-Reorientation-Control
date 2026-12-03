@@ -32,7 +32,7 @@ def main():
     parser.add_argument("--seed", type=int, default=10_000, help="first seed (different from the training seeds)")
     parser.add_argument("--initial-angle", type=float, nargs=2, default=[0.0, 180.0], metavar=("MIN", "MAX"))
     parser.add_argument("--initial-rate", type=float, nargs=2, default=[0.0, 0.0], metavar=("MIN", "MAX"))
-    parser.add_argument("--max-steps", type=int, default=3000)
+    parser.add_argument("--max-steps", type=int, default=600, help="steps per episode (600 x 0.5 s = 300 s)")
     parser.add_argument("--uncertainty-scale", type=float, default=1.0)
     args = parser.parse_args()
 

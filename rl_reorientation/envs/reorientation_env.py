@@ -39,7 +39,7 @@ DEFAULT_PHASE = {
     "name": "default",
     "initial_angle_deg": [0.0, 180.0],
     "initial_rate_deg_s": [0.0, 0.0],
-    "max_steps": 3000,
+    "max_steps": 600,           # 300 s at dt = 0.5 s
     "uncertainty_scale": 0.0,
 }
 

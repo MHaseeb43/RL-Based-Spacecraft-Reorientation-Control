@@ -144,10 +144,10 @@ controllers can be evaluated on identical scenarios. PD baseline: WP 3400 (teamm
 | 5300 | PD controller simulation | PD baseline: WP 3400 (teammate) |
 | 5400 | Visualization & comparison | metrics done, plots pending |
 
-> The spacecraft parameters in `configs/spacecraft.yaml` are generic small-satellite placeholders.
-> They will be replaced with the **Bevo2-Sat** configuration from the Basilisk example
-> `scenarioAttitudeConstraintViolation`. Then also rescale the disturbance magnitudes (`termination.max_rate` and
-> `observation.rate_scale` are `auto` and follow the wheel configuration).
+> The spacecraft parameters in `configs/spacecraft.yaml` are the **Bevo2-Sat** values from the Basilisk example
+> `scenarioAttitudeConstraintViolation`, the same as the teammate's `bsk_sim.py`: 3 wheels, one per body axis,
+> u_max = 1e-3 N·m, 0.01 N·m·s wheel momentum, agent step 0.5 s. `termination.max_rate` and
+> `observation.rate_scale` are `auto` and follow the spacecraft configuration.
 
 ## Conventions
 

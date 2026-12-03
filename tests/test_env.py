@@ -117,6 +117,28 @@ def frame_dim(env):
     return 4 + 3 + env.n_wheels + env.action_dim
 
 
+def full_torque_about(config, fastest):
+    """
+    Full body torque action about the main axis where the wheels can reach the highest (or lowest) rate.
+    Rate per axis k: Js * Omega_max * sum_i |g_i . e_k| / J_kk (same as max_body_rate, but for every axis)
+
+    :param config:  project config
+    :param fastest:  True -> axis with the highest reachable rate, False -> lowest
+    :return: action with 1.0 on that axis
+    """
+    rw = config["spacecraft"]["reaction_wheels"]
+    Gs = rw_axes_matrix(rw["spin_axes_B"])
+    omega_max = float(rw["omega_max_rpm"]) * 2.0 * np.pi / 60.0
+    reach = float(rw["Js"]) * omega_max * np.sum(np.abs(Gs), axis=1) / np.diag(config["spacecraft"]["hub"]["inertia"])
+    if fastest:
+        k = int(np.argmax(reach))
+    else:
+        k = int(np.argmin(reach))
+    action = np.zeros(3)
+    action[k] = 1.0
+    return action
+
+
 def test_gymnasium_api():
     """The environment follows the Gymnasium rules"""
     env, _ = make_env({"max_steps": 20})
@@ -225,12 +247,12 @@ def test_wheel_torque_option():
 
 
 def test_termination_on_spin_up():
-    """With the auto max_rate (below the reachable rate), full torque about z must end the episode"""
+    """With the auto max_rate (below the reachable rate), full torque about the fastest axis must end the episode"""
     env, config = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
     assert env.max_rate < env.max_achievable_rate
     env.reset(seed=0)
 
-    action = np.array([0.0, 0.0, 1.0])                    # full torque about z spins the satellite up
+    action = full_torque_about(config, fastest=True)      # spins the satellite up about its fastest axis
     terminated = False
     steps = 0
     while not terminated and steps < 5000:
@@ -273,26 +295,28 @@ def test_rate_scale_auto():
 
 
 def test_rate_observation_within_clip():
-    """Full torque about z until the wheels saturate: the rate in the state never reaches the +-2 clip"""
+    """Full torque about the fastest axis until the wheels saturate: the rate in the state never reaches the +-2 clip"""
     config = load_project_config()
     config["env"]["termination"]["max_rate"] = 1e9                # no termination, cover the whole reachable range
     env, _ = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000}, config)
     env.reset(seed=0)
 
+    action = full_torque_about(config, fastest=True)
     peak = 0.0
-    for _ in range(1000):                                         # 100 s, the wheels saturate on the way
-        obs, _, _, _, _ = env.step(np.array([0.0, 0.0, 1.0]))
+    for _ in range(1000):                                         # the wheels saturate on the way
+        obs, _, _, _, _ = env.step(action)
         peak = max(peak, np.max(np.abs(obs[4:7])))                # omega_BR_B / rate_scale
     assert peak < 2.0
     assert peak > 1.9                                             # the range is really used
 
 
 def test_wheel_speed_limit_and_saturation_penalty():
-    """Constant full torque: the wheels stop at omega_max (like in Basilisk) and the saturation penalty triggers"""
-    env, _ = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
+    """Constant full torque: the wheels stop at omega_max (like in Basilisk) and the saturation penalty triggers.
+    Uses the slowest axis, where the satellite can't spin fast enough to trigger termination"""
+    env, config = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
     env.reset(seed=0)
 
-    action = np.array([1.0, 0.0, 0.0])
+    action = full_torque_about(config, fastest=False)
     penalized = False
     max_speed = 0.0
     for _ in range(1000):

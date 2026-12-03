@@ -11,7 +11,7 @@ Background and references: `docs/WP1200_literature_review.md`
 | | |
 |---|---|
 | Maneuver | large-angle **rest-to-rest** reorientation: from an arbitrary attitude at rest to a target attitude at rest |
-| Actuators | reaction wheels (spacecraft: Bevo2-Sat from Basilisk `scenarioAttitudeConstraintViolation`; placeholder values until WP 3100 delivers them) |
+| Actuators | 3 reaction wheels, one per body axis (spacecraft: Bevo2-Sat from Basilisk `scenarioAttitudeConstraintViolation`, same values as the teammate's `bsk_sim.py`) |
 | Requirements | control accuracy (goal 0.25°), fast maneuver (short settling time), low control effort |
 | Robustness | principal moments of inertia ±10–30 %, constant and periodic external disturbance torques |
 | Comparison | classical controller on identical Monte Carlo scenarios (WP 5000). PD baseline: WP 3400 (teammate) |
@@ -25,21 +25,23 @@ reaction wheel motor torques. Basilisk integrates the dynamics with a finer step
 
 | Element | Definition | Config |
 |---|---|---|
-| Control step | $\Delta t = 0.1$ s (agent decision rate 10 Hz) | `simulation.dt` |
-| Integration step | 0.01 s (Basilisk) | `simulation.integration_dt` |
-| Episode length | up to `max_steps` (3000 steps = 300 s), set per curriculum phase | `simulation.max_steps` |
+| Control step | $\Delta t = 0.5$ s (agent decision rate 2 Hz), same as `bsk_sim.py` | `simulation.dt` |
+| Integration step | 0.1 s (Basilisk), same as `bsk_sim.py` | `simulation.integration_dt` |
+| Episode length | up to `max_steps` (600 steps = 300 s), set per curriculum phase | `simulation.max_steps` |
 | Initial state | random target attitude $\sigma_{RN}$; initial error angle $\varphi_0$ from the phase range about a uniformly random axis; $\omega_0 = 0$, wheels at rest | curriculum phase |
 | Dynamics randomization | one perturbation sample per episode (inertia, disturbance torque) | `configs/uncertainty.yaml` |
 | Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state); $\omega_{\text{lim}}$ = `max_rate: auto` = 0.7 × max. achievable body rate | `termination` |
 | Truncation | time limit reached. Reported as `truncated`, so SB3 bootstraps the value and doesn't treat it as terminal | – |
-| Discount | $\gamma = 0.998$ (horizon ≈ 50 s, see below) | `configs/algorithms/*.yaml` |
+| Discount | $\gamma = 0.998$ (horizon ≈ 250 s, see below) | `configs/algorithms/*.yaml` |
 
-**Time step and discount (decision).** The effective planning horizon is about $\Delta t/(1-\gamma)$. With
-$\Delta t = 0.1$ s, the previous $\gamma = 0.99$ looked only about 10 s ahead. Braking from 0.1 rad/s with the
-placeholder spacecraft takes about 24 s, so the agent would brake too late and overshoot. We keep $\Delta t = 0.1$ s
-and set $\gamma = 0.998$ for SAC and PPO: horizon ≈ $0.1/(1-0.998)$ = 50 s > braking time (~24 s). Re-check the
-braking time $\omega_{\max}/\dot\omega_{\max}$ once the Bevo2-Sat parameters are known
-(`test_planning_horizon_covers_braking`). For reference, Elkins et al. used about 11 Hz and Retagne et al. 0.1 Hz.
+**Time step and discount (decision).** The effective planning horizon is about $\Delta t/(1-\gamma)$. The agent acts
+every $\Delta t = 0.5$ s and Basilisk integrates with 0.1 s, the same rates as the team's Basilisk simulation
+(`bsk_sim.py`) and the Bevo2-Sat example. With $\gamma = 0.998$ the horizon is ≈ $0.5/(1-0.998)$ = 250 s, far above
+the braking time: Bevo2-Sat brakes from its max. achievable rate in $h/L_{\max}$ = 0.01 / 0.001 = 10 s
+(`test_planning_horizon_covers_braking`). $\gamma = 0.998$ was chosen when $\Delta t$ was 0.1 s, where 0.99 gave only
+10 s against ~24 s of braking. At $\Delta t = 0.5$ s, $\gamma = 0.99$ already gives 50 s, and a shorter horizon usually
+learns faster, so 0.99 is an option to compare in WP 4000. For reference, Elkins et al. used about 11 Hz and
+Retagne et al. 0.1 Hz.
 
 ---
 
@@ -55,7 +57,7 @@ $$
 | Component | Dim | Normalization | Why |
 |---|---|---|---|
 | Error quaternion $q_{BR}$ (scalar first, $q_0 \ge 0$) | 4 | unit norm | attitude error relative to the target. The supervisor requires quaternions. Fixing $q_0 \ge 0$ removes the $q$/$-q$ ambiguity and always describes the short rotation |
-| Rate error $\omega_{BR}^B$ | 3 | ÷ $\omega_s$ (`rate_scale: auto` = max. achievable rate / 2 = 0.088 rad/s) | needed to brake; together with $q$ this is the full rigid-body state |
+| Rate error $\omega_{BR}^B$ | 3 | ÷ $\omega_s$ (`rate_scale: auto` = max. achievable rate / 2 = 0.75 rad/s) | needed to brake; together with $q$ this is the full rigid-body state |
 | Wheel speeds $\Omega$ | N | ÷ $\Omega_{\max}$ | wheels have a speed limit (saturation). Stored wheel momentum also shapes the hub dynamics through the gyroscopic term |
 | Previous action $a_{t-1}$ | $n_a$ = 3 | already in [−1, 1] | see "Why the previous action" below |
 
@@ -68,11 +70,13 @@ $$
   torque. Its value will be checked by training with and without it (`include_prev_action`).
 - Values are clipped to ±2 to match the declared observation space. **Rate normalization:** the max. achievable
   body rate is $\omega_{\text{reach}} = \max_k h_k / J_{kk}$ with $h_k = J_s\Omega_{\max}\sum_i \lvert\hat g_i\cdot\hat e_k\rvert$,
-  0.177 rad/s about z for the placeholder spacecraft with 3 wheels. `rate_scale: auto` sets
-  $\omega_s = \omega_{\text{reach}}/2$ = 0.088 rad/s, so the whole physically reachable range with nominal inertia
-  maps into [−2, 2] and the rate observation is never clipped. In practice the episode terminates at 0.124 rad/s
-  (Sec. 5), below the clip at $2\omega_s$ = 0.177 rad/s, which also covers the larger
-  rates reachable with −30 % inertia. A number in `rate_scale` overrides the computed value.
+  1.5 rad/s about x for Bevo2-Sat. Its x inertia is about 6 times smaller than y and z, which reach only 0.24 rad/s.
+  `rate_scale: auto` sets $\omega_s = \omega_{\text{reach}}/2$ = 0.75 rad/s, so the whole physically reachable range
+  with nominal inertia maps into [−2, 2] and the rate observation is never clipped. In practice the episode
+  terminates at 1.05 rad/s (Sec. 5), below the clip at $2\omega_s$ = 1.5 rad/s, which also covers the larger rates
+  reachable with −30 % inertia. **Drawback:** y and z rates only use about ±0.32 of the range, so the network sees
+  them as small numbers. A per-axis rate scale ($\omega_{\text{reach},k}/2$) would fix this; decide in WP 4000.
+  A number in `rate_scale` overrides the computed value.
 - **Conversion.** Basilisk provides the MRP error $\sigma_{BR}$ (shadow set, $|\sigma| \le 1$). The quaternion is
   $q_0 = \frac{1-\sigma^2}{1+\sigma^2},\; \mathbf q = \frac{2\sigma}{1+\sigma^2}$ (equivalent to
   `RigidBodyKinematics.MRP2EP`). $q_0 \ge 0$ follows automatically from $|\sigma| \le 1$. The principal error angle
@@ -150,7 +154,7 @@ criterion as the settling metric.
 | Effort | $w_u$ | 0.01 | low control effort; suppresses jerky commands (Elkins 2022) |
 | Rate | $w_\omega$ | 0 (off) | optional extra damping if overshoot appears in training |
 | Wheel saturation | $w_s$ | 0.1 per step | keep wheels below 90 % of max speed |
-| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 0.7 × max. achievable body rate, 0.124 rad/s for the placeholder spacecraft) |
+| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 0.7 × max. achievable body rate, 1.05 rad/s for Bevo2-Sat) |
 
 **Design rationale.**
 - **The progress term can't be exploited by oscillating.** It is close to potential-based shaping with
@@ -163,20 +167,18 @@ criterion as the settling metric.
   that Elkins et al. observed with PPO.
 - **Effort in the reward vs. the metric.** The reward's effort term uses $\sum|a_i|$ on the 3 normalized body
   torques, while the evaluation metric uses the applied wheel torques (L1/L2). The difference is intentional.
-- **Termination threshold.** `max_rate: auto` = 0.7 × $\omega_{\text{reach}}$ = 0.124 rad/s. It terminates runaway
+- **Termination threshold.** `max_rate: auto` = 0.7 × $\omega_{\text{reach}}$ = 1.05 rad/s. It terminates runaway
   spin-ups and must stay **below** the max. achievable rate: the wheels can't spin the spacecraft faster than
-  $\omega_{\text{reach}}$ (0.177 rad/s about z with 3 wheels), so a threshold above it (such as the earlier
-  1.5 × $\omega_{\text{reach}}$) never triggers.
-  - **Not too high.** With +30 % inertia the max. achievable rate drops to $\omega_{\text{reach}}/1.3$ = 0.136 rad/s.
-    0.124 rad/s stays below it, so runaway spin-ups still trigger termination. Factors above about 0.77 become
+  $\omega_{\text{reach}}$ (1.5 rad/s about x for Bevo2-Sat), so a threshold above it (such as the earlier
+  1.5 × $\omega_{\text{reach}}$) never triggers. Only spin-ups about x can reach it, because y and z top out at
+  0.24 rad/s.
+  - **Not too high.** With +30 % inertia the max. achievable rate drops to $\omega_{\text{reach}}/1.3$ = 1.15 rad/s.
+    1.05 rad/s stays below it, so runaway spin-ups still trigger termination. Factors above about 0.77 become
     unreachable at +30 % inertia.
-  - **Open point with 3 wheels.** The factor 0.7 was chosen for the tetrahedral 4-wheel layout, where a
-    time-optimal 180° slew stayed 20 % below the limit. With 3 orthogonal wheels each axis has only one wheel's
-    momentum. A time-optimal 180° slew about z would peak at $\sqrt{\alpha_z \pi}$ = 0.19 rad/s
-    ($\alpha_z = L_{\max}/J_{zz}$; 0.23 rad/s with −30 % $J_{zz}$) and is capped by wheel momentum at
-    $\omega_{\text{reach}}$. Any threshold below $\omega_{\text{reach}}$ can therefore terminate a fastest-possible
-    slew about z, so the agent has to keep its z-rate below 0.124 rad/s. Decide in WP 4000 whether to accept this,
-    raise the factor (at most about 0.77) or use a per-axis limit.
+  - **Not too low.** A time-optimal rest-to-rest slew of 180° peaks at $\sqrt{\alpha_k \pi}$ with
+    $\alpha_k = L_{\max}/J_{kk}$: 0.69 rad/s about x with nominal inertia, and 0.82 rad/s with −30 % on $J_{xx}$.
+    1.05 rad/s leaves a margin of about 28 %, so legitimate maneuvers aren't terminated. About y and z the slew is
+    capped by wheel momentum at 0.24 rad/s, far below the threshold.
 - **The goal requires rest**, as the rest-to-rest scenario does. Otherwise the agent could pass through the target
   at speed and still collect the bonus.
 - **Magnitudes.** Total progress is at most 180 per episode. The goal bonus pays off as soon as the agent settles:
@@ -202,10 +204,10 @@ criterion as the settling metric.
 
 | Parameter | Current | Depends on | Action |
 |---|---|---|---|
-| $u_{\max}$, $\Omega_{\max}$, $J$, wheel layout | placeholders | WP 3100 (Bevo2-Sat) | take from Basilisk example |
-| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.088, 0.124 rad/s | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.7\,\omega_{\text{reach}}$) |
-| Disturbance magnitudes | 1e-5 N·m | $u_{\max}$ of Bevo2-Sat | a few % of $u_{\max}$ |
-| $\Delta t$, $\gamma$ | 0.1 s, 0.998 | braking time (Sec. 2) | re-check horizon > braking time with Bevo2-Sat |
+| $u_{\max}$, $\Omega_{\max}$, $J$, wheel layout | Bevo2-Sat: $u_{\max}$ = 1e-3 N·m, 6000 rpm, $J$ = diag(0.0067, 0.0419, 0.0419) kg·m², 3 wheels on x, y, z | WP 3100 (same as `bsk_sim.py`) | confirm with the supervisor |
+| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.75, 1.05 rad/s | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.7\,\omega_{\text{reach}}$) |
+| Disturbance magnitudes | 1e-5 N·m | $u_{\max}$ of Bevo2-Sat | 1 % of $u_{\max}$ = 1e-3 N·m |
+| $\Delta t$, $\gamma$ | 0.5 s, 0.998 | braking time (Sec. 2), `bsk_sim.py` time steps | compare $\gamma$ = 0.99 in WP 4000 |
 | Reward weights | Sec. 5 | training results | tune in WP 4000 |
 
 ---
