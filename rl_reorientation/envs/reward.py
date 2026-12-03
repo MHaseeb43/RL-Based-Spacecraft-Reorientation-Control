@@ -23,12 +23,13 @@ def compute_reward(angle_deg, prev_angle_deg, action, omega_BR_B, wheel_speeds, 
     """
     :param angle_deg:  attitude error now [deg]
     :param prev_angle_deg:  attitude error one step before [deg]
-    :param action:  normalized action of the agent, values in [-1, 1]
+    :param action:  (n_a,) normalized action in [-1, 1]: 3 body torques by default, N wheel torques in wheel_torque mode
     :param omega_BR_B:  angular velocity error [rad/s]
     :param wheel_speeds:  reaction wheel speeds [rad/s]
     :param omega_max:  max wheel speed [rad/s]
     :param cfg:  "reward" part of env.yaml
-    :param term_cfg:  "termination" part of env.yaml (None = the episode never ends early)
+    :param term_cfg:  "termination" part of env.yaml with max_rate already turned into a number
+                      (env.term_cfg). None = the episode never ends early
     :return: total reward, dict with every term (for logging), terminated
     """
     rate = float(np.linalg.norm(omega_BR_B))

@@ -2,7 +2,7 @@
 Splits a body torque across the reaction wheels.
 
 In the Basilisk simulation this is done by the rwMotorTorque module. This numpy version does the same,
-we use it in the test simulation and for the PD controller in wheel_torque mode.
+we use it in the test simulation and to size the body torque action in the environment.
 
 Sign convention: the wheels push on the hub with -Gs u (action = reaction).
 So to get the body torque L we need Gs u = -L. With more wheels than axes there are many solutions,

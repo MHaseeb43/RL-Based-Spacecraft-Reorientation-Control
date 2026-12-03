@@ -4,7 +4,7 @@ Gymnasium environment for the reorientation task. It connects the RL agent with 
 What the agent sees (state), one frame:
     error quaternion q_BR (4)          how far we are from the target, scalar first with q0 >= 0
     angular velocity / rate_scale (3)
-    wheel speeds / max speed (N)
+    wheel speeds / max speed (N)       N = 3 wheels, one per body axis
     previous action (3)
 The simulation works with MRPs, so sigma_BR is converted to a quaternion here.
 Optionally the last few frames are stacked (stack_frames in env.yaml).
@@ -13,9 +13,15 @@ What the agent does (action):
     3 numbers in [-1, 1] -> body torque L = action * L_max. The simulation splits it across the
     wheels with Basilisk's rwMotorTorque. Other option "wheel_torque": one value per wheel.
 
+"auto" settings in env.yaml are computed from the spacecraft config:
+    observation.rate_scale    half the fastest body rate the wheels can reach
+    termination.max_rate      0.7 x the fastest body rate the wheels can reach
+    action.body_torque_max    (null) biggest L_max for which no wheel has to clip its torque
+
 The reward is in reward.py
 """
 
+import itertools
 from collections import deque
 
 import gymnasium as gym
@@ -26,18 +32,47 @@ from rl_reorientation.attitude import (mrp_add, mrp_shadow, mrp_to_quat, princip
                                        random_mrp_with_angle, random_unit_vector)
 from rl_reorientation.envs.reward import compute_reward
 from rl_reorientation.sim import BasiliskReorientationSim, Perturbation, sample_perturbation
+from rl_reorientation.sim.allocation import allocate_body_torque, rw_axes_matrix
 
 # used if no curriculum phase is given: big rest-to-rest slews without uncertainty
 DEFAULT_PHASE = {
     "name": "default",
     "initial_angle_deg": [0.0, 180.0],
     "initial_rate_deg_s": [0.0, 0.0],
-    "max_steps": 3000,
+    "max_steps": 600,           # 300 s at dt = 0.5 s
     "uncertainty_scale": 0.0,
 }
 
-OBS_BOUND = 2.0     # observations are clipped to [-2, 2]
+OBS_BOUND = 2.0           # observations are clipped to [-2, 2]
 ATTITUDE_DIMS = {"quaternion": 4, "mrp": 3}
+MAX_RATE_FACTOR = 0.7     # termination.max_rate: auto -> 0.7 x max achievable body rate (below it even at +30 % J)
+RATE_SCALE_FACTOR = 0.5   # observation.rate_scale: auto -> max achievable body rate / 2 (reachable range inside +-2)
+
+
+def max_body_rate(sc_cfg):
+    """
+    Fastest body rate [rad/s] the wheels can give the satellite about one of its main axes, starting from rest.
+    For every axis e_k: max wheel momentum h_k = Js * Omega_max * sum_i |g_i . e_k|, rate_k = h_k / J_kk
+    """
+    rw = sc_cfg["reaction_wheels"]
+    Gs = rw_axes_matrix(rw["spin_axes_B"])
+    omega_max = float(rw["omega_max_rpm"]) * 2.0 * np.pi / 60.0     # rpm -> rad/s
+    h = float(rw["Js"]) * omega_max * np.sum(np.abs(Gs), axis=1)    # max wheel momentum about each body axis
+    inertia = np.diag(np.asarray(sc_cfg["hub"]["inertia"], dtype=float))
+    return float(np.max(h / inertia))
+
+
+def max_body_torque(u_max, Gs):
+    """
+    Biggest L_max for which every action in [-1, 1]^3 works without clipping a wheel torque.
+    The allocation is linear, so the worst case is one of the 8 corners of the action box:
+    L_max = u_max / (biggest wheel torque that a corner needs for L = 1)
+    """
+    worst = 0.0
+    for corner in itertools.product((-1.0, 1.0), repeat=3):
+        u = allocate_body_torque(np.array(corner), Gs)
+        worst = max(worst, float(np.max(np.abs(u))))
+    return float(u_max / worst)
 
 
 class ReorientationEnv(gym.Env):
@@ -74,7 +109,13 @@ class ReorientationEnv(gym.Env):
         # the agent outputs values in [-1, 1], we multiply them by action_scale to get the torque in Nm
         if self.action_type == "body_torque":
             self.action_dim = 3
-            self.action_scale = float(self.env_cfg["action"].get("body_torque_max") or self.sim.u_max)  # null -> u_max
+            body_torque_max = self.env_cfg["action"].get("body_torque_max")
+            if body_torque_max is None:
+                # null -> biggest L_max that no wheel has to clip (NOMINAL wheel axes, like rwMotorTorque)
+                Gs = rw_axes_matrix(self.sc_cfg["reaction_wheels"]["spin_axes_B"])
+                self.action_scale = max_body_torque(self.sim.u_max, Gs)
+            else:
+                self.action_scale = float(body_torque_max)
         elif self.action_type == "wheel_torque":
             self.action_dim = self.n_wheels
             self.action_scale = self.sim.u_max
@@ -95,9 +136,32 @@ class ReorientationEnv(gym.Env):
         if obs_cfg["include_prev_action"]:
             frame_dim += self.action_dim
 
+        # rate normalization: "auto" -> half the fastest rate the wheels can reach, so the rate stays inside +-2
+        self.max_achievable_rate = max_body_rate(self.sc_cfg)
+        if obs_cfg["rate_scale"] == "auto":
+            self.rate_scale = RATE_SCALE_FACTOR * self.max_achievable_rate
+        else:
+            self.rate_scale = float(obs_cfg["rate_scale"])
+
         self.stack_frames = int(obs_cfg.get("stack_frames", 1))
         self.observation_space = spaces.Box(-OBS_BOUND, OBS_BOUND, shape=(frame_dim * self.stack_frames,),
                                             dtype=np.float32)
+
+        # -------------------------
+        # 4 - Termination
+        # -------------------------
+        # "auto" -> below the fastest reachable rate, otherwise it could never trigger.
+        # We keep a copy with the number, the config itself is not changed
+        term_cfg = self.env_cfg.get("termination")
+        self.max_rate = None
+        self.term_cfg = None
+        if term_cfg is not None:
+            if term_cfg["max_rate"] == "auto":
+                self.max_rate = MAX_RATE_FACTOR * self.max_achievable_rate
+            else:
+                self.max_rate = float(term_cfg["max_rate"])
+            self.term_cfg = dict(term_cfg)
+            self.term_cfg["max_rate"] = self.max_rate
 
         # these are set in reset()
         self.state = None
@@ -151,7 +215,7 @@ class ReorientationEnv(gym.Env):
         angle_deg = np.rad2deg(principal_angle(self.state.sigma_BR))
         reward, terms, terminated = compute_reward(
             angle_deg, self.prev_angle_deg, action, self.state.omega_BR_B, self.state.wheel_speeds,
-            self.sim.omega_max, self.env_cfg["reward"], self.env_cfg.get("termination"))
+            self.sim.omega_max, self.env_cfg["reward"], self.term_cfg)
         self.prev_angle_deg = angle_deg
         self.prev_action = action
 
@@ -183,7 +247,7 @@ class ReorientationEnv(gym.Env):
         else:
             parts = [sigma]
         if obs_cfg["include_rate"]:
-            parts.append(omega / obs_cfg["rate_scale"])
+            parts.append(omega / self.rate_scale)
         if obs_cfg["include_wheel_speeds"]:
             parts.append(self.state.wheel_speeds / self.sim.omega_max)
         if obs_cfg["include_prev_action"]:
@@ -195,7 +259,7 @@ class ReorientationEnv(gym.Env):
         return np.concatenate(self._frames).astype(np.float32)
 
     def _info(self):
-        """Physical state, used for evaluation, logging and by the PD controller"""
+        """Physical state, used for evaluation, logging and by classical baselines (PD baseline: WP 3400, teammate)"""
         s = self.state
         return {
             "time": s.time,

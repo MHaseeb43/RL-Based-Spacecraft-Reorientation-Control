@@ -1,19 +1,17 @@
 """
-Monte Carlo test of a trained agent and/or the PD controller.
+Monte Carlo test of a trained agent.
 
 Usage:
     python scripts/evaluate.py --model outputs/runs/sac_v1/final.zip --episodes 100
-    python scripts/evaluate.py --pd --episodes 100
-    python scripts/evaluate.py --model outputs/runs/sac_v1/final.zip --pd --uncertainty-scale 1.0
+    python scripts/evaluate.py --model outputs/runs/sac_v1/final.zip --uncertainty-scale 1.0
 """
 
 import argparse
 from pathlib import Path
 
-from rl_reorientation.config import OUTPUT_DIR, load_project_config, load_yaml
-from rl_reorientation.controllers import PDController
+from rl_reorientation.config import OUTPUT_DIR, load_project_config
 from rl_reorientation.envs import ReorientationEnv
-from rl_reorientation.evaluation.monte_carlo import monte_carlo, pd_controller, sb3_controller
+from rl_reorientation.evaluation.monte_carlo import monte_carlo, sb3_controller
 
 
 def load_sb3_model(path):
@@ -29,17 +27,14 @@ def load_sb3_model(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", help="path to a trained model (.zip)")
-    parser.add_argument("--pd", action="store_true", help="also test the PD controller")
+    parser.add_argument("--model", required=True, help="path to a trained model (.zip)")
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=10_000, help="first seed (different from the training seeds)")
     parser.add_argument("--initial-angle", type=float, nargs=2, default=[0.0, 180.0], metavar=("MIN", "MAX"))
     parser.add_argument("--initial-rate", type=float, nargs=2, default=[0.0, 0.0], metavar=("MIN", "MAX"))
-    parser.add_argument("--max-steps", type=int, default=3000)
+    parser.add_argument("--max-steps", type=int, default=600, help="steps per episode (600 x 0.5 s = 300 s)")
     parser.add_argument("--uncertainty-scale", type=float, default=1.0)
     args = parser.parse_args()
-    if not args.model and not args.pd:
-        parser.error("give --model and/or --pd")
 
     config = load_project_config()
     phase = {
@@ -52,12 +47,8 @@ def main():
     env = ReorientationEnv(config, phase=phase)
 
     controllers = {}
-    if args.model:
-        controllers[Path(args.model).stem] = sb3_controller(load_sb3_model(args.model))
-    if args.pd:
-        # the PD gives a body torque like the agent, so both go through the same rwMotorTorque
-        gains = load_yaml("pd.yaml")
-        controllers["pd"] = pd_controller(PDController.for_env(env, gains["K"], gains["P"]))
+    controllers[Path(args.model).stem] = sb3_controller(load_sb3_model(args.model))
+    # PD baseline: provided by WP 3400 (teammate)
 
     out_dir = OUTPUT_DIR / "evaluation"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -67,7 +58,7 @@ def main():
         print(f"\n=== {name} ({args.episodes} episodes) ===")
         print(df.drop(columns="seed").describe().loc[["mean", "std", "min", "max"]].T.to_string())
         print(f"settled: {df['settling_time_s'].notna().mean():.1%}")
-    # TODO: plots (attitude error, rates, wheel speeds and torques) and RL vs. PD comparison
+    # TODO: plots (attitude error, rates, wheel speeds and torques)
 
 
 if __name__ == "__main__":

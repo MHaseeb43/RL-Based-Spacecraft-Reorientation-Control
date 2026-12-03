@@ -2,7 +2,8 @@
 Run episodes and Monte Carlo simulations.
 
 A controller is any function controller(obs, info) -> action in [-1, 1]. That way a trained agent
-and the PD controller are tested on exactly the same scenarios (same seeds).
+and other controllers are tested on exactly the same scenarios (same seeds).
+PD baseline: provided by WP 3400 (teammate).
 """
 
 import numpy as np
@@ -21,12 +22,6 @@ def sb3_controller(model):
         return action
     return controller
 
-
-def pd_controller(pd):
-    """Turn a PDController into a controller. The PD uses the true state from info, not obs"""
-    def controller(obs, info):
-        return pd(info)
-    return controller
 
 
 def run_episode(env, controller, seed=None):

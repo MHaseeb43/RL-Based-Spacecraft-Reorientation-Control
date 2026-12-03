@@ -7,7 +7,7 @@ hyperparameters:
   n_steps: 2048
   batch_size: 256
   n_epochs: 10
-  gamma: 0.99
+  gamma: 0.998                  # horizon ≈ dt/(1-γ) = 250 s > braking time (~10 s)
   gae_lambda: 0.95
   clip_range: 0.2
   ent_coef: 0.0

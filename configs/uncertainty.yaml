@@ -19,7 +19,7 @@ external_torque:
   periodic_max: 1.0e-5          # [N m] periodic torque amplitude U(0, max), random direction
   period_range_s: [50.0, 300.0] # [s] period U(min, max), random phase (shorter than an episode so it varies)
   random_std: 0.0               # [N m] optional white noise (per step)
-  # TODO: rescale magnitudes to the Bevo2-Sat wheels (u_max) once configs/spacecraft.yaml is updated
+  # 1e-5 N m is 1 % of the Bevo2-Sat wheel torque limit u_max = 1e-3 N m
 
 # --- Not in the project focus: disabled by default, enable for extended robustness tests ---
 
