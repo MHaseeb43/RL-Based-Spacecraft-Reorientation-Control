@@ -206,7 +206,8 @@ class BasiliskReorientationSim:
 
         # 1. Write body torque command
         payload = messaging.CmdTorqueBodyMsgPayload()
-        payload.torqueRequestBody = body_torque_cmd.tolist()
+        body_torque_cmd_scaled = body_torque_cmd * 0.001 # multiply with motor torque limit
+        payload.torqueRequestBody = body_torque_cmd_scaled.tolist()
         self._body_torque_msg.write(payload)
 
         # 2. Apply external disturbance torque
