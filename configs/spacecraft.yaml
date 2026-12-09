@@ -2,9 +2,10 @@
 
 hub:
   mass: 4.0                                   # [kg]
-  inertia: [[0.6667, 0.0,    0.0    ],        # [kg m^2] body inertia about CoM (without wheels)
-            [0.0,    0.0419, 0.0    ],
-            [0.0,    0.0,    0.0419]]
+  inertia:
+    - [ 0.006666666666666667, 0.0, 0.0 ]
+    - [ 0.0, 0.04186666666666667, 0.0 ]
+    - [ 0.0, 0.0, 0.04186666666666667 ]
 
 reaction_wheels:
   model: "BalancedWheels"                     # Basilisk RW model: BalancedWheels
