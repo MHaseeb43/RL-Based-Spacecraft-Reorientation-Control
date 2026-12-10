@@ -40,14 +40,14 @@ class ReorientationEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def _init_(self, config, phase=None, sim=None):
+    def __init__(self, config, phase=None, sim=None):
         """
         Args:
             config: dict from rl_reorientation.config.load_project_config()
             phase: curriculum phase dict (see configs/curriculum/*.yaml), defaults to DEFAULT_PHASE
             sim: optional simulator instance with the BasiliskReorientationSim interface
         """
-        super()._init_()
+        super().__init__()
         self.sc_cfg = config["spacecraft"]
         self.env_cfg = config["env"]
         self.unc_cfg = config["uncertainty"]
@@ -111,7 +111,7 @@ class ReorientationEnv(gym.Env):
         self.perturbation = sample_perturbation(self.sc_cfg, self.unc_cfg, scale, rng) if scale > 0.0 \
             else Perturbation.nominal(self.sc_cfg)
 
-        self.state = self.sim.reset(sigma_BN, omega_BN_B, sigma_RN, self.perturbation)
+        self.state = self.sim.reset(sigma_BN, sigma_RN, self.perturbation)
         self.prev_action = np.zeros(self.action_dim)
         self.prev_angle_deg = np.rad2deg(principal_angle(self.state.sigma_BR))
         self.steps = 0
@@ -123,9 +123,7 @@ class ReorientationEnv(gym.Env):
         return self._observe(), self._info()
 
     def step(self, action):
-        action = np.clip(np.asarray(action, dtype=float), -1.0, 1.0)
-        body_torque = action * self._L_max
-        self.state = self.sim.step(body_torque)
+        self.state = self.sim.step(action)
         self.steps += 1
 
         angle_deg = np.rad2deg(principal_angle(self.state.sigma_BR))
