@@ -26,27 +26,30 @@ class BasiliskReorientationSim:
         self.control_time_step = control_time_step  # time between actions of the agent
         self.simulation_time_step = simulation_time_step
         self.n_physics = int(round(simulation_time_step / control_time_step))  # physics steps per control step
-        assert abs(self.n_physics * simulation_time_step - control_time_step) < 1e-9, "controlTimeStep must be a multiple of simTimeStep"
+        assert abs(self.n_physics * simulation_time_step - control_time_step) < 1e-9, \
+            "controlTimeStep must be a multiple of simTimeStep"
         self._sim = None
-        # move possible reset parts to here
+        self._cst_dist = 5.0 # TODO: replace with physically sensible value (solar radiation pressure)
+        self._prd_dist = 2.0 # TODO: replace with physically sensible value (earth orbit)
 
-    def reset(self, initial_attitude, target_attitude, perturbation):
+        # TODO: move all possible reset() parts to here
+
+    def reset(self, initial_attitude, target_attitude, perturbations):
         """
         Build (or re-initialize) the Basilisk simulation for a new episode.
 
         Args:
             initial_attitude:   (3,) initial attitude (MRP)
             target_attitude:    (3,) target attitude (MRP)
-            perturbation:       (3,) Perturbation ( inertia uncertainty(10%-30%),
-                                                    disturbance_constant,
-                                                    disturbance_periodic )
+            perturbations:      (3,) inertia uncertainty and disturbance torque strength
+                                [ inertia_uncertainty(10%-30%), constant_torque(0%-100%), periodic_torque(0%-100%) ]
         Returns:
             SimState
         """
         self._time = 0.0
         self._initial_attitude = initial_attitude
         self._target_attitude = target_attitude
-        self._perturbation = perturbation
+        self._perturbations = perturbations
 
 
         # -------------------------
@@ -73,7 +76,7 @@ class BasiliskReorientationSim:
                     self._sample_moi(
                                     self.rng,
                                     [0.006666666666666667, 0.04186666666666667, 0.04186666666666667],
-                                    perturbation.inertia_uncertainty
+                                    perturbations[0]
                     )
                 )
             )
@@ -109,7 +112,7 @@ class BasiliskReorientationSim:
             self._rw_effector,
             self._satellite,
         )  # adds the RW container to the satellite
-        # add the RWs to the simulation process (otherwise it would not be part of the update cycle and the logs do not work)
+        # add the RWs to the simulation process
 
         self._sim.AddModelToTask(
             "simTask", self._rw_effector, ModelPriority=1
@@ -231,7 +234,8 @@ class BasiliskReorientationSim:
         # 2. Apply external disturbance torque
         t = self._time
         period = 5.0 # [s] period of the periodic disturbance
-        disturbance = self._perturbation.constant + self._perturbation.periodic * np.sin(2.0 * np.pi * t / period)
+        disturbance = ((self._cst_dist * self._perturbations[1])
+                       + (self._prd_dist * self._perturbations[2] * np.sin(2.0 * np.pi * t / period)))
 
         dist_payload = messaging.CmdTorqueBodyMsgPayload()
         dist_payload.torqueRequestBody = disturbance.tolist()

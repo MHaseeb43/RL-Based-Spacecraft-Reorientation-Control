@@ -18,10 +18,10 @@ from rl_reorientation.sim import BasiliskReorientationSim, SimState
 class FakeSim(BasiliskReorientationSim):
     """Rigid body + reaction wheels, explicit Euler with substeps (no gyroscopic terms)."""
 
-    def reset(self, sigma_BN, omega_BN_B, sigma_RN, perturbation, wheel_speeds=None):
-        self.p = perturbation
-        self.J = perturbation.inertia
-        self.Gs = perturbation.spin_axes_B.T
+    def reset(self, sigma_BN, omega_BN_B, sigma_RN, perturbations, wheel_speeds=None):
+        self.p = perturbations
+        self.J = perturbations.inertia
+        self.Gs = perturbations.spin_axes_B.T
         self.Js = float(self.sc_cfg["reaction_wheels"]["Js"])
         self.t, self.sigma, self.omega, self.sigma_RN = 0.0, np.array(sigma_BN), np.array(omega_BN_B), sigma_RN
         self.Omega = np.zeros(self.n_wheels) if wheel_speeds is None else np.array(wheel_speeds)
