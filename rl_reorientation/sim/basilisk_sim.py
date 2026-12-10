@@ -13,28 +13,33 @@ import numpy as np
 
 @dataclass
 class SimState:
-    time: float  # [s]
-    omega_BN_B: np.ndarray  # (3,) true body rate [rad/s]
-    sigma_BR: np.ndarray  # (3,) attitude error (MRP)
-    wheel_speeds: np.ndarray  # (N,) RW speeds [rad/s]
+    time: float            # [s]
+    omega_BN_B: np.ndarray      # (3,) true body rate [rad/s]
+    sigma_BR: np.ndarray        # (3,) attitude error (MRP)
+    wheel_speeds: np.ndarray    # (N,) RW speeds [RPM]
 
 
 class BasiliskReorientationSim:
 
-    def __init__(self, seed, control_time_step=0.1, simulation_time_step=0.01):
+    def __init__(self, seed, control_time_step=0.1, simulation_time_step=0.1):
         self.rng = np.random.default_rng(seed)
         self.control_time_step = control_time_step  # time between actions of the agent
         self.simulation_time_step = simulation_time_step
+        self.n_physics = int(round(simulation_time_step / control_time_step))  # physics steps per control step
+        assert abs(self.n_physics * simulation_time_step - control_time_step) < 1e-9, "controlTimeStep must be a multiple of simTimeStep"
         self._sim = None
+        # move possible reset parts to here
 
     def reset(self, initial_attitude, target_attitude, perturbation):
         """
         Build (or re-initialize) the Basilisk simulation for a new episode.
 
         Args:
-            initial_attitude: (3,) initial attitude (MRP)
-            target_attitude: (3,) target attitude (MRP)
-            perturbation: Perturbation (inertia uncertainty(10%-30%), disturbance_constant, disturbance_periodic)
+            initial_attitude:   (3,) initial attitude (MRP)
+            target_attitude:    (3,) target attitude (MRP)
+            perturbation:       (3,) Perturbation ( inertia uncertainty(10%-30%),
+                                                    disturbance_constant,
+                                                    disturbance_periodic )
         Returns:
             SimState
         """
@@ -86,10 +91,10 @@ class BasiliskReorientationSim:
             factory.create(
                 "custom",
                 axis,
-                maxMomentum=0.01,  # momentum limit
-                Omega=0.0,  # start with the wheel not spinning
-                Omega_max=6000.0,  # speed limit
-                u_max=0.001,  # motor torque limit
+                maxMomentum=0.01,   # momentum limit
+                Omega=0.0,          # start with the wheel not spinning
+                Omega_max=6000.0,   # speed limit
+                u_max=0.001,        # motor torque limit
                 RWModel=messaging.BalancedWheels,
             )
 
@@ -125,7 +130,7 @@ class BasiliskReorientationSim:
 
         self._rw_mapper.rwParamsInMsg.subscribeTo(
             factory.getConfigMessage()
-        )  # wheel config
+        )  # give wheel config to mapper
 
         self._body_torque_msg = messaging.CmdTorqueBodyMsg()
         self._rw_mapper.vehControlInMsg.subscribeTo(
@@ -205,14 +210,20 @@ class BasiliskReorientationSim:
 
 
     def step(self, body_torque_cmd):
+        """
+        advance the simulation by one control_time_step (see __init__)
+
+        Args:
+            body_torque_cmd: body torque command (3,) (gets clipped to -1,1)
+
+        Returns: the updated satellite state
+        """
         if self._sim is None:
             raise RuntimeError("Call reset() before step().")
-        for torque in body_torque_cmd:
-            if not (-1 <= torque <= 1):
-                raise RuntimeError("Commanded torque out of range (-1 <= torque <= 1).")
 
         # 1. Write body torque command
         payload = messaging.CmdTorqueBodyMsgPayload()
+        body_torque_cmd = np.clip(body_torque_cmd, -1, 1)
         body_torque_cmd_scaled = body_torque_cmd * 0.001 # multiply with motor torque limit
         payload.torqueRequestBody = body_torque_cmd_scaled.tolist()
         self._body_torque_msg.write(payload)
