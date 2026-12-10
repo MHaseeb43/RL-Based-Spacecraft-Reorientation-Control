@@ -32,6 +32,7 @@ DEFAULT_PHASE = {
 
 OBS_BOUND = 2.0
 ATTITUDE_DIMS = {"quaternion": 4, "mrp": 3}
+SEED = 42
 
 
 class ReorientationEnv(gym.Env):
@@ -51,7 +52,7 @@ class ReorientationEnv(gym.Env):
         self.env_cfg = config["env"]
         self.unc_cfg = config["uncertainty"]
         sim_cfg = self.env_cfg["simulation"]
-        self.sim = sim or BasiliskReorientationSim(self.sc_cfg, sim_cfg["dt"], sim_cfg["integration_dt"])
+        self.sim = sim or BasiliskReorientationSim(SEED, sim_cfg["dt"], sim_cfg["integration_dt"])
         self.n_wheels = self.sim.n_wheels
         self.set_phase(phase or DEFAULT_PHASE)
 

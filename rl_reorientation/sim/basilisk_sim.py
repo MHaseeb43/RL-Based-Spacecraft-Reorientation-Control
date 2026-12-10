@@ -17,12 +17,12 @@ class SimState:
     omega_BN_B: np.ndarray  # (3,) true body rate [rad/s]
     sigma_BR: np.ndarray  # (3,) attitude error (MRP)
     wheel_speeds: np.ndarray  # (N,) RW speeds [rad/s]
-    wheel_torques: np.ndarray  # (N,) applied RW motor torques [N m]
 
 
 class BasiliskReorientationSim:
 
-    def __init__(self, control_time_step=0.1, simulation_time_step=0.01):
+    def __init__(self, seed, control_time_step=0.1, simulation_time_step=0.01):
+        self.rng = np.random.default_rng(seed)
         self.control_time_step = control_time_step  # time between actions of the agent
         self.simulation_time_step = simulation_time_step
         self._sim = None
@@ -34,7 +34,7 @@ class BasiliskReorientationSim:
         Args:
             initial_attitude: (3,) initial attitude (MRP)
             target_attitude: (3,) target attitude (MRP)
-            perturbation: Perturbation (disturbed inertia, disturbance_constant, disturbance_periodic)
+            perturbation: Perturbation (inertia uncertainty(10%-30%), disturbance_constant, disturbance_periodic)
         Returns:
             SimState
         """
@@ -64,7 +64,13 @@ class BasiliskReorientationSim:
         self._satellite.hub.mHub = 4.0
         self._satellite.hub.IHubPntBc_B = (
             simHelpers.np2EigenMatrix3d(
-                perturbation.inertia.flatten()
+                np.diag(
+                    self._sample_moi(
+                                    self.rng,
+                                    [0.006666666666666667, 0.04186666666666667, 0.04186666666666667],
+                                    perturbation.inertia_uncertainty
+                    )
+                )
             )
         )
         self._satellite.hub.sigma_BNInit = initial_attitude
@@ -156,6 +162,8 @@ class BasiliskReorientationSim:
         # 5 - Initialize Simulation
         # -------------------------
         self._sim.InitializeSimulation()
+        self._sim.ConfigureStopTime(0)
+        self._sim.ExecuteSimulation()
 
         return self._get_state()
 
@@ -181,19 +189,18 @@ class BasiliskReorientationSim:
             dtype=float
         )[:3]
 
-        # 4. Read commanded wheel motor torques
-        wheel_torques = np.asarray(
-            self._rw_mapper.rwMotorTorqueOutMsg.read().motorTorque,
-            dtype=float
-        )[:3]
+        # 3.5. Read commanded wheel motor torques
+        #wheel_torques = np.asarray(
+        #    self._rw_mapper.rwMotorTorqueOutMsg.read().motorTorque,
+        #    dtype=float
+        #)[:3]
 
-        # 5. Return simulation state
+        # 4. Return simulation state
         return SimState(
             time=self._time,
             omega_BN_B=angular_velocity,
             sigma_BR=attitude_error,
             wheel_speeds=wheel_speeds,
-            wheel_torques=wheel_torques,
         )
 
 
@@ -226,3 +233,13 @@ class BasiliskReorientationSim:
 
         # 4. Return updated physical state
         return self._get_state()
+
+
+    def _sample_moi(self, rng, inertia, moi_uncertainty=0.2, max_tries=1000):
+        """Samples disturbed inertia vector that is triangularly valid"""
+        for _ in range(max_tries):
+            inertia_dist = inertia * rng.uniform(1 - moi_uncertainty, 1 + moi_uncertainty, size=3)
+            a, b, c = inertia_dist
+            if a + b >= c and a + c >= b and b + c >= a:
+                return inertia_dist
+        raise RuntimeError("no valid inertia found")
