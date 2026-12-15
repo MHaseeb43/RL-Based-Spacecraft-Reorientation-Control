@@ -25,12 +25,17 @@ class BasiliskReorientationSim:
         self.rng = np.random.default_rng(seed)
         self.control_time_step = control_time_step  # time between actions of the agent
         self.simulation_time_step = simulation_time_step
-        self.n_physics = int(round(control_time_step / simulation_time_step))  # physics steps per control step
-        assert abs(self.n_physics * simulation_time_step - control_time_step) < 1e-9, \
+        assert abs(int(round(control_time_step / simulation_time_step)) * simulation_time_step - control_time_step) < 1e-9, \
             "controlTimeStep must be a multiple of simTimeStep"
-        self._sim = None
-        self._cst_dist = 0.0001 # TODO: replace with physically sensible value (solar radiation pressure)
-        self._prd_dist = 0.00001 # TODO: replace with physically sensible value (earth orbit)
+
+        self._cst_dist = (0.1560            # total surface area of satellite -> resulting pressure more than in reality
+                          * (1361 / 1)      # irradiance of the sun at distance 1 AU
+                          / (2.998*(10**8)) # speed of light
+                          * (1 + 1)         # surface reflectivity (assume worst case: perfect reflectivity)
+                          * 0.07)           # max offset of center of mass in the specsheet of 3U (-> Bevo2) satellite
+        self._cst_dist_torque_direction = np.asarray([0, 0, 0])
+        self._prd_dist = 0.00001 # TODO: replace with physically sensible value (earth orbit -> atmospheric drag + magnetic field)
+        self._prd_dist_torque_direction = np.asarray([0, 0, 0])
 
         self._time = 0.0
         self._initial_attitude = 0.0
@@ -50,6 +55,7 @@ class BasiliskReorientationSim:
                 "simTask", macros.sec2nano(self.simulation_time_step)
             )
         )
+
 
         # -------------------------
         # 1 - Initialize Satellite
@@ -95,6 +101,7 @@ class BasiliskReorientationSim:
             "simTask", self._rw_effector, ModelPriority=1
         )
 
+
         # -------------------------
         # 3 - Torque Allocation
         # -------------------------
@@ -124,6 +131,7 @@ class BasiliskReorientationSim:
             "simTask", self._rw_mapper, ModelPriority=2
         )
 
+
         # -------------------------
         # 4 - External Disturbance
         # -------------------------
@@ -139,7 +147,6 @@ class BasiliskReorientationSim:
         self._ext_ft.cmdTorqueInMsg.subscribeTo(
             self._dist_torque_msg
         )
-
 
 
     def reset(self, initial_attitude, target_attitude, perturbations):
@@ -162,6 +169,12 @@ class BasiliskReorientationSim:
         self._target_attitude = target_attitude
         self._perturbations = perturbations
 
+        # normalized direction vectors for disturbance torques
+        v = self.rng.normal(size=3)
+        self._cst_dist_torque_direction =  v / np.linalg.norm(v)
+        v = self.rng.normal(size=3)
+        self._prd_dist_torque_direction = v / np.linalg.norm(v)
+
         # Clear control and disturbance commands
         zero_torque = messaging.CmdTorqueBodyMsgPayload()
         zero_torque.torqueRequestBody = [0.0, 0.0, 0.0]
@@ -170,10 +183,9 @@ class BasiliskReorientationSim:
         self._dist_torque_msg.write(zero_torque)
 
 
-        # -------------------------
-        # 1 - Initialize Satellite
-        # -------------------------
-
+        # ---------------------------------
+        # 1 - Satellite Inertia & Attitude
+        # ---------------------------------
         self._satellite.hub.IHubPntBc_B = (
             simHelpers.np2EigenMatrix3d(
                 np.diag(
@@ -186,8 +198,9 @@ class BasiliskReorientationSim:
         )
         self._satellite.hub.sigma_BNInit = initial_attitude
 
+
         # -------------------------
-        # 2 - Reaction Wheels
+        # 2 - Reaction Wheel Speeds
         # -------------------------
         for wheel in self.wheels:
             wheel.Omega = 0.0
@@ -196,7 +209,6 @@ class BasiliskReorientationSim:
         # -------------------------
         # 5 - Initialize Simulation
         # -------------------------
-
         if not self._initialized:
             self._sim.InitializeSimulation()
             self._initialized = True
@@ -219,31 +231,31 @@ class BasiliskReorientationSim:
             )
 
 
-        if not self._initialized:
-            raise RuntimeError("Simulation was not initialized.")
+        # -------------------------
+        # 6 - Get Satellite State
+        # -------------------------
+        manager = self._satellite.dynManager
 
-        if self._time == 0.0:
-            manager = self._satellite.dynManager
+        attitude = np.asarray(
+            manager.getStateObject("hubSigma").getState()
+        ).flatten()
 
-            attitude = np.asarray(
-                manager.getStateObject("hubSigma").getState()
-            ).flatten()
+        omega = np.asarray(
+            manager.getStateObject("hubOmega").getState()
+        ).flatten()
 
-            omega = np.asarray(
-                manager.getStateObject("hubOmega").getState()
-            ).flatten()
+        wheel_speeds = np.asarray(
+            manager.getStateObject("reactionWheelOmegas").getState()
+        ).flatten()
 
-            wheel_speeds = np.asarray(
-                manager.getStateObject("reactionWheelOmegas").getState()
-            ).flatten()
+        attitude_error = rbk.MRPswitch(
+            np.asarray(
+                rbk.subMRP(attitude, self._target_attitude),
+                dtype=float
+            ),
+            1.0
+        )
 
-            attitude_error = rbk.MRPswitch(
-                np.asarray(
-                    rbk.subMRP(attitude, self._target_attitude),
-                    dtype=float
-                ),
-                1.0
-            )
 
         return SimState(
             time=0.0,
@@ -305,15 +317,18 @@ class BasiliskReorientationSim:
         self._body_torque_msg.write(payload)
 
         # 2. Apply external disturbance torque
-        t = self._time
-        period = 5.0 # [s] period of the periodic disturbance
-        direction = np.array([0.0, 0.0, 1.0])
+        disturbance_cst = (self._cst_dist * self._perturbations[1]  # max disturbance * strength in %
+                           * self._cst_dist_torque_direction)       # direction
 
-        disturbance = ((self._cst_dist * self._perturbations[1])
-                       + (self._prd_dist * self._perturbations[2] * np.sin(2.0 * np.pi * t / period)))
+        t = self._time
+        period = 5000 # [s] period of the periodic disturbance
+        disturbance_prd = (self._prd_dist
+                           * self._perturbations[2]
+                           * np.sin(2.0 * np.pi * t / period)
+                           * self._prd_dist_torque_direction)
 
         dist_payload = messaging.CmdTorqueBodyMsgPayload()
-        dist_payload.torqueRequestBody = (direction * disturbance).tolist()
+        dist_payload.torqueRequestBody = (disturbance_cst + disturbance_prd).tolist()
         self._dist_torque_msg.write(dist_payload)
 
         # Advance Basilisk using its absolute simulation clock
@@ -333,7 +348,7 @@ class BasiliskReorientationSim:
         return self._get_state()
 
 
-    def _sample_moi(self, rng, moi_uncertainty=0.2, max_tries=1000):
+    def _sample_moi(self, rng, moi_uncertainty=0.0, max_tries=1000):
         """Samples disturbed inertia vector that is triangularly valid"""
         inertia = np.array([0.006666666666666667, 0.04186666666666667, 0.04186666666666667])
         for _ in range(max_tries):
