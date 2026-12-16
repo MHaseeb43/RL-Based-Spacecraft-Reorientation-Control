@@ -115,12 +115,12 @@ class ReorientationEnv(gym.Env):
         return self._observe(), self._info()
 
     @staticmethod
-    def _sample_perturbation(scale, rng):
+    def _sample_perturbation(scale):
         """SIM: perturbation vector in the format of BasiliskReorientationSim.reset():
-        [inertia_uncertainty (fraction), constant_torque (0..1), periodic_torque (0..1)]"""
+        [inertia_uncertainty (fraction), constant_torque, periodic_torque]"""
         if scale <= 0.0:
             return np.zeros(3)
-        return scale * np.array([MAX_MOI_UNCERTAINTY, rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0)])
+        return scale * np.array([MAX_MOI_UNCERTAINTY, 1, 1])
 
     def step(self, action):
         self.state = self.sim.step(action)
