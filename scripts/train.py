@@ -9,13 +9,13 @@ Usage:
 import argparse
 
 from stable_baselines3 import PPO, SAC
-from stable_baselines3.common.callbacks import CheckpointCallback
+from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
 
 from rl_reorientation.config import OUTPUT_DIR, load_project_config, load_yaml
 from rl_reorientation.envs import ReorientationEnv
-from rl_reorientation.training import load_curriculum
+from rl_reorientation.training import RewardTermsCallback, load_curriculum
 
 ALGORITHMS = {"sac": SAC, "ppo": PPO}
 
@@ -49,12 +49,14 @@ def main():
     # save the model every 100k steps (and the replay buffer for SAC, so we can continue training later)
     checkpoint = CheckpointCallback(save_freq=max(100_000 // n_envs, 1), save_path=str(run_dir / "checkpoints"),
                                     name_prefix=run_name, save_replay_buffer=(args.algo == "sac"))
+    # log every reward term and the episode outcome to TensorBoard (reward tuning, WP 2300 / 4200)
+    callbacks = CallbackList([checkpoint, RewardTermsCallback()])
 
     # train the phases one after the other with the same model, so it keeps what it learned
     for i, phase in enumerate(phases):
         print(f"=== Curriculum phase {i + 1}/{len(phases)}: {phase['name']} ({phase['timesteps']} steps) ===")
         env.env_method("set_phase", phase)
-        model.learn(total_timesteps=phase["timesteps"], callback=checkpoint, tb_log_name=run_name,
+        model.learn(total_timesteps=phase["timesteps"], callback=callbacks, tb_log_name=run_name,
                     reset_num_timesteps=(i == 0), progress_bar=True)
         model.save(run_dir / f"phase{i + 1}")
 
