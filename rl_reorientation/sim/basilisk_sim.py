@@ -16,7 +16,7 @@ class SimState:
     time: float            # [s]
     omega_BN_B: np.ndarray      # (3,) true body rate [rad/s]
     sigma_BR: np.ndarray        # (3,) attitude error (MRP)
-    wheel_speeds: np.ndarray    # (N,) RW speeds [rad/s]
+    wheel_speeds: np.ndarray    # (3,) RW speeds [rad/s]
 
 
 class BasiliskReorientationSim:
@@ -41,7 +41,8 @@ class BasiliskReorientationSim:
         self._time = 0.0
         self._initial_attitude = 0.0
         self._target_attitude = 0.0
-        self._perturbations = [0,0,0]
+        self._perturbations = [0,0,0] # [ inertia_uncertainty(10%-30%), constant_torque(0%-100%), periodic_torque(0%-100%) ]
+        self._phase = 0 # phase of the sin function for the periodic disturbance torque (start at random point)
 
         self._initialized = False
 
@@ -169,6 +170,7 @@ class BasiliskReorientationSim:
         self._initial_attitude = initial_attitude
         self._target_attitude = target_attitude
         self._perturbations = perturbations
+        self._phase = self.rng.uniform(0, 2*np.pi)
 
         # normalized direction vectors for disturbance torques
         v = self.rng.normal(size=3)
@@ -321,10 +323,9 @@ class BasiliskReorientationSim:
         disturbance_cst = (self._cst_dist * self._perturbations[1]  # max disturbance * strength in %
                            * self._cst_dist_torque_direction)       # direction
 
-        t = self._time
         disturbance_prd = (self._prd_dist
                            * self._perturbations[2]
-                           * np.sin(2.0 * np.pi * t / self._period)
+                           * np.sin(2.0 * np.pi * self._time / self._period + self._phase)
                            * self._prd_dist_torque_direction)
 
         dist_payload = messaging.CmdTorqueBodyMsgPayload()
