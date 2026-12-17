@@ -14,9 +14,9 @@ What the agent does (action):
     wheels with Basilisk's rwMotorTorque. Other option "wheel_torque": one value per wheel.
 
 "auto" settings in env.yaml are computed from the spacecraft config:
-    observation.rate_scale    half the fastest body rate the wheels can reach
-    termination.max_rate      0.7 x the fastest body rate the wheels can reach
-    action.body_torque_max    (null) biggest L_max for which no wheel has to clip its torque
+    observation.rate_scale        half the fastest body rate the wheels can reach
+    termination.max_rate_deg_s    0.7 x the fastest body rate the wheels can reach
+    action.body_torque_max        (null) biggest L_max for which no wheel has to clip its torque
 
 The reward is in reward.py
 """
@@ -45,7 +45,7 @@ DEFAULT_PHASE = {
 
 OBS_BOUND = 2.0           # observations are clipped to [-2, 2]
 ATTITUDE_DIMS = {"quaternion": 4, "mrp": 3}
-MAX_RATE_FACTOR = 0.7     # termination.max_rate: auto -> 0.7 x max achievable body rate (below it even at +30 % J)
+MAX_RATE_FACTOR = 0.7     # max_rate_deg_s: auto -> 0.7 x max achievable body rate (below it even at +30 % J)
 RATE_SCALE_FACTOR = 0.5   # observation.rate_scale: auto -> max achievable body rate / 2 (reachable range inside +-2)
 
 
@@ -153,15 +153,15 @@ class ReorientationEnv(gym.Env):
         # "auto" -> below the fastest reachable rate, otherwise it could never trigger.
         # We keep a copy with the number, the config itself is not changed
         term_cfg = self.env_cfg.get("termination")
-        self.max_rate = None
+        self.max_rate_deg_s = None
         self.term_cfg = None
         if term_cfg is not None:
-            if term_cfg["max_rate"] == "auto":
-                self.max_rate = MAX_RATE_FACTOR * self.max_achievable_rate
+            if term_cfg["max_rate_deg_s"] == "auto":
+                self.max_rate_deg_s = float(np.rad2deg(MAX_RATE_FACTOR * self.max_achievable_rate))
             else:
-                self.max_rate = float(term_cfg["max_rate"])
+                self.max_rate_deg_s = float(term_cfg["max_rate_deg_s"])
             self.term_cfg = dict(term_cfg)
-            self.term_cfg["max_rate"] = self.max_rate
+            self.term_cfg["max_rate_deg_s"] = self.max_rate_deg_s
 
         # these are set in reset()
         self.state = None
@@ -214,8 +214,7 @@ class ReorientationEnv(gym.Env):
 
         angle_deg = np.rad2deg(principal_angle(self.state.sigma_BR))
         reward, terms, terminated = compute_reward(
-            angle_deg, self.prev_angle_deg, action, self.state.omega_BR_B, self.state.wheel_speeds,
-            self.sim.omega_max, self.env_cfg["reward"], self.term_cfg)
+            angle_deg, self.prev_angle_deg, action, self.state.omega_BR_B, self.env_cfg["reward"], self.term_cfg)
         self.prev_angle_deg = angle_deg
         self.prev_action = action
 

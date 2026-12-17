@@ -30,7 +30,7 @@ reaction wheel motor torques. Basilisk integrates the dynamics with a finer step
 | Episode length | up to `max_steps` (600 steps = 300 s), set per curriculum phase | `simulation.max_steps` |
 | Initial state | random target attitude $\sigma_{RN}$; initial error angle $\varphi_0$ from the phase range about a uniformly random axis; $\omega_0 = 0$, wheels at rest | curriculum phase |
 | Dynamics randomization | one perturbation sample per episode (inertia, disturbance torque) | `configs/uncertainty.yaml` |
-| Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state); $\omega_{\text{lim}}$ = `max_rate: auto` = 0.7 × max. achievable body rate | `termination` |
+| Termination | spin-up: $\lVert\omega_{BR}\rVert > \omega_{\text{lim}}$ (penalty, true terminal state); $\omega_{\text{lim}}$ = `max_rate_deg_s: auto` = 0.7 × max. achievable body rate | `termination` |
 | Truncation | time limit reached. Reported as `truncated`, so SB3 bootstraps the value and doesn't treat it as terminal | – |
 | Discount | $\gamma = 0.998$ (horizon ≈ 250 s, see below) | `configs/algorithms/*.yaml` |
 
@@ -140,21 +140,19 @@ r_t = \underbrace{w_p(\varphi_{t-1} - \varphi_t)}_{\text{progress}}
 \;+\; \underbrace{\begin{cases} +b & \text{at rest in goal} \\ -c & \text{otherwise}\end{cases}}_{\text{goal / time}}
 \;-\; \underbrace{w_u \textstyle\sum_i |a_i|}_{\text{effort}}
 \;-\; \underbrace{w_\omega \lVert\omega_{BR}\rVert}_{\text{rate (opt.)}}
-\;-\; \underbrace{w_s\,[\max_i|\Omega_i| > 0.9\,\Omega_{\max}]}_{\text{wheel saturation}}
 \;-\; \underbrace{P\,[\text{spin-up}]}_{\text{termination}}
 $$
 
-"At rest in goal" means $\varphi_t \le 0.25°$ **and** $\lVert\omega_{BR}\rVert \le 0.01$ rad/s. This is the same
-criterion as the settling metric.
+"At rest in goal" means $\varphi_t \le 0.25°$ **and** $\lVert\omega_{BR}\rVert \le 0.05$ °/s. This is the same
+criterion as the settling metric. All rates in the reward, termination and settling criterion are in °/s.
 
 | Term | Weight | Value | Purpose |
 |---|---|---|---|
 | Progress ($\varphi$ in deg) | $w_p$ | 1.0 | dense guidance toward the target |
 | Goal bonus / time penalty | $b$ / $c$ | 1.0 / 0.01 per step | reach the target quickly and stay there at rest |
 | Effort | $w_u$ | 0.01 | low control effort; suppresses jerky commands (Elkins 2022) |
-| Rate | $w_\omega$ | 0 (off) | optional extra damping if overshoot appears in training |
-| Wheel saturation | $w_s$ | 0.1 per step | keep wheels below 90 % of max speed |
-| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate: auto` = 0.7 × max. achievable body rate, 1.05 rad/s for Bevo2-Sat) |
+| Rate ($\omega$ in °/s) | $w_\omega$ | 0 (off) | optional extra damping if overshoot appears in training |
+| Termination | $P$ | 100 (once) | spacecraft spun up beyond $\omega_{\text{lim}}$ (`max_rate_deg_s: auto` = 0.7 × max. achievable body rate, 60.2 °/s = 1.05 rad/s for Bevo2-Sat) |
 
 **Design rationale.**
 - **The progress term can't be exploited by oscillating.** It is close to potential-based shaping with
@@ -167,7 +165,10 @@ criterion as the settling metric.
   that Elkins et al. observed with PPO.
 - **Effort in the reward vs. the metric.** The reward's effort term uses $\sum|a_i|$ on the 3 normalized body
   torques, while the evaluation metric uses the applied wheel torques (L1/L2). The difference is intentional.
-- **Termination threshold.** `max_rate: auto` = 0.7 × $\omega_{\text{reach}}$ = 1.05 rad/s. It terminates runaway
+- **No wheel saturation term.** Basilisk's reaction wheel model already enforces $\Omega_{\max}$: torque that would
+  push a wheel past it is not applied. A saturated wheel already costs reward (no torque, no progress, the time
+  penalty keeps running), and the agent sees $\Omega$ in its observation, so a separate penalty is redundant.
+- **Termination threshold.** `max_rate_deg_s: auto` = 0.7 × $\omega_{\text{reach}}$ = 60.2 °/s (1.05 rad/s). It terminates runaway
   spin-ups and must stay **below** the max. achievable rate: the wheels can't spin the spacecraft faster than
   $\omega_{\text{reach}}$ (1.5 rad/s about x for Bevo2-Sat), so a threshold above it (such as the earlier
   1.5 × $\omega_{\text{reach}}$) never triggers. Only spin-ups about x can reach it, because y and z top out at
@@ -181,6 +182,8 @@ criterion as the settling metric.
     capped by wheel momentum at 0.24 rad/s, far below the threshold.
 - **The goal requires rest**, as the rest-to-rest scenario does. Otherwise the agent could pass through the target
   at speed and still collect the bonus.
+- **Goal rate 0.05 °/s.** The earlier 0.01 rad/s (0.57 °/s) was too loose to count as at rest. One full-torque
+  step about x changes the rate by 4.3 °/s, so 0.05 °/s is already demanding; tighten towards 0.01 °/s later.
 - **Magnitudes.** Total progress is at most 180 per episode. The goal bonus pays off as soon as the agent settles:
   every step at rest adds 1.0. The time penalty and effort (≤ 0.03 per step with 3 body-torque actions) are small compared with
   the progress per step during a slew (several tenths of a degree). The termination penalty is larger than any
@@ -195,7 +198,7 @@ criterion as the settling metric.
 |---|---|---|
 | Overshoot / oscillation about the target | horizon too short (Sec. 2), no damping incentive | raise $\gamma$ or $\Delta t$; set $w_\omega > 0$ |
 | Reaches 1–2° but not 0.25° | progress per step too small near the goal compared with noise and effort | lower $w_u$ near the goal; raise $b$ |
-| Wheels saturate on long slews | stored momentum not managed | raise $w_s$; observation already contains $\Omega$ |
+| Wheels saturate on long slews | stored momentum not managed | add a wheel saturation penalty back; observation already contains $\Omega$ |
 | Frequent spin-up terminations early in training | exploration with full torque | expected at first; curriculum phase 1 uses small slews |
 
 ---
@@ -205,7 +208,7 @@ criterion as the settling metric.
 | Parameter | Current | Depends on | Action |
 |---|---|---|---|
 | $u_{\max}$, $\Omega_{\max}$, $J$, wheel layout | Bevo2-Sat: $u_{\max}$ = 1e-3 N·m, 6000 rpm, $J$ = diag(0.0067, 0.0419, 0.0419) kg·m², 3 wheels on x, y, z | WP 3100 (same as `bsk_sim.py`) | confirm with the supervisor |
-| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.75, 1.05 rad/s | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.7\,\omega_{\text{reach}}$) |
+| $\omega_s$ (rate normalization), $\omega_{\text{lim}}$ | auto: 0.75 rad/s, 60.2 °/s (1.05 rad/s) | max. achievable rate with Bevo2-Sat wheels | both follow the wheels automatically ($\omega_{\text{reach}} = \max_k h_k/J_{kk}$; $\omega_s = \omega_{\text{reach}}/2$, $\omega_{\text{lim}} = 0.7\,\omega_{\text{reach}}$) |
 | Disturbance magnitudes | 1e-5 N·m | $u_{\max}$ of Bevo2-Sat | 1 % of $u_{\max}$ = 1e-3 N·m |
 | $\Delta t$, $\gamma$ | 0.5 s, 0.998 | braking time (Sec. 2), `bsk_sim.py` time steps | compare $\gamma$ = 0.99 in WP 4000 |
 | Reward weights | Sec. 5 | training results | tune in WP 4000 |
@@ -214,7 +217,7 @@ criterion as the settling metric.
 
 ## 7. Verification
 
-Unit tests (`pytest`, 34 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
+Unit tests (`pytest`, 35 tests, no Basilisk needed; a numpy rigid-body model stands in for the simulator):
 
 - Gymnasium API compliance for both action types and with frame stacking
 - Quaternion observation: unit norm, $q_0 \ge 0$, $2\arccos q_0$ equals the error angle
@@ -222,7 +225,8 @@ Unit tests (`pytest`, 34 tests, no Basilisk needed; a numpy rigid-body model sta
 - With the computed $L_{\max}$, every action in $[-1, 1]^3$ maps to wheel torques within $\pm u_{\max}$
 - Monte Carlo runner returns one row of metrics per seeded episode (stand-in zero-torque controller; PD baseline: WP 3400, teammate)
 - Goal bonus only at rest; progress term telescopes to zero for a back-and-forth slew; termination on spin-up
-- `max_rate: auto` resolves to a value strictly below the max. achievable body rate, also with +30 % inertia, and full torque about z triggers termination; `rate_scale: auto` keeps the rate observation inside ±2 up to wheel saturation; numeric values override both
-- The stand-in simulator enforces the wheel speed limit as Basilisk does, and the saturation penalty triggers under constant full torque
+- Goal and rate penalty use the rate in °/s
+- `max_rate_deg_s: auto` resolves to a value strictly below the max. achievable body rate, also with +30 % inertia, and full torque about z triggers termination; `rate_scale: auto` keeps the rate observation inside ±2 up to wheel saturation; numeric values override both
+- The stand-in simulator enforces the wheel speed limit as Basilisk does (no reward term needed for it)
 - Inertia samples stay within ±10/20/30 % and are physically valid; periodic disturbance averages to the constant part
 

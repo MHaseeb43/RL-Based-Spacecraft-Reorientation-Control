@@ -249,7 +249,7 @@ def test_wheel_torque_option():
 def test_termination_on_spin_up():
     """With the auto max_rate (below the reachable rate), full torque about the fastest axis must end the episode"""
     env, config = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
-    assert env.max_rate < env.max_achievable_rate
+    assert np.deg2rad(env.max_rate_deg_s) < env.max_achievable_rate
     env.reset(seed=0)
 
     action = full_torque_about(config, fastest=True)      # spins the satellite up about its fastest axis
@@ -263,24 +263,24 @@ def test_termination_on_spin_up():
 
 
 def test_max_rate_auto():
-    """auto max_rate is below the fastest reachable rate, and a number overrides it"""
+    """auto max_rate_deg_s is below the fastest reachable rate, and a number overrides it"""
     env, config = make_env()
-    assert config["env"]["termination"]["max_rate"] == "auto"     # the config itself is not changed
-    achievable = max_body_rate(config["spacecraft"])
-    assert 0.0 < env.max_rate < achievable                        # strictly below, otherwise it never triggers
-    assert env.term_cfg["max_rate"] == env.max_rate
+    assert config["env"]["termination"]["max_rate_deg_s"] == "auto"   # the config itself is not changed
+    achievable_deg_s = np.rad2deg(max_body_rate(config["spacecraft"]))
+    assert 0.0 < env.max_rate_deg_s < achievable_deg_s                # strictly below, otherwise it never triggers
+    assert env.term_cfg["max_rate_deg_s"] == env.max_rate_deg_s
 
-    config["env"]["termination"]["max_rate"] = 0.05
+    config["env"]["termination"]["max_rate_deg_s"] = 3.0
     env, _ = make_env(config=config)
-    assert env.max_rate == 0.05
+    assert env.max_rate_deg_s == 3.0
 
 
 def test_max_rate_auto_reachable_with_more_inertia():
-    """auto max_rate (from the nominal config) is still reachable with +30 % inertia"""
+    """auto max_rate_deg_s (from the nominal config) is still reachable with +30 % inertia"""
     env, config = make_env()
     heavy = copy.deepcopy(config["spacecraft"])
     heavy["hub"]["inertia"] = (1.3 * np.array(heavy["hub"]["inertia"])).tolist()
-    assert env.max_rate < max_body_rate(heavy)
+    assert np.deg2rad(env.max_rate_deg_s) < max_body_rate(heavy)
 
 
 def test_rate_scale_auto():
@@ -297,7 +297,7 @@ def test_rate_scale_auto():
 def test_rate_observation_within_clip():
     """Full torque about the fastest axis until the wheels saturate: the rate in the state never reaches the +-2 clip"""
     config = load_project_config()
-    config["env"]["termination"]["max_rate"] = 1e9                # no termination, cover the whole reachable range
+    config["env"]["termination"]["max_rate_deg_s"] = 1e9          # no termination, cover the whole reachable range
     env, _ = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000}, config)
     env.reset(seed=0)
 
@@ -310,22 +310,18 @@ def test_rate_observation_within_clip():
     assert peak > 1.9                                             # the range is really used
 
 
-def test_wheel_speed_limit_and_saturation_penalty():
-    """Constant full torque: the wheels stop at omega_max (like in Basilisk) and the saturation penalty triggers.
+def test_wheel_speed_limit():
+    """Constant full torque: the wheels stop at omega_max (like in Basilisk).
     Uses the slowest axis, where the satellite can't spin fast enough to trigger termination"""
     env, config = make_env({"initial_angle_deg": [90.0, 90.0], "max_steps": 100000})
     env.reset(seed=0)
 
     action = full_torque_about(config, fastest=False)
-    penalized = False
     max_speed = 0.0
     for _ in range(1000):
         _, _, terminated, _, info = env.step(action)
         assert not terminated
         max_speed = max(max_speed, np.max(np.abs(info["wheel_speeds"])))
-        if info["reward_terms"]["wheel_saturation"] < 0.0:
-            penalized = True
-    assert penalized
     assert max_speed <= env.sim.omega_max
 
 

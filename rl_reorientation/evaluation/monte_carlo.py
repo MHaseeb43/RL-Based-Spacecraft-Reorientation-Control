@@ -48,9 +48,9 @@ def monte_carlo(env, controller, n_episodes, settling_cfg, base_seed=0):
     rows = []
     for i in range(n_episodes):
         h = run_episode(env, controller, seed=base_seed + i)
-        rate = np.linalg.norm(h["omega_BR_B"], axis=1)
-        m = episode_metrics(h["time"], h["angle_deg"], rate, h["wheel_torques"], env.sim.dt,
-                            settling_cfg["angle_threshold_deg"], settling_cfg["rate_threshold"])
+        rate_deg_s = np.rad2deg(np.linalg.norm(h["omega_BR_B"], axis=1))
+        m = episode_metrics(h["time"], h["angle_deg"], rate_deg_s, h["wheel_torques"], env.sim.dt,
+                            settling_cfg["angle_threshold_deg"], settling_cfg["rate_threshold_deg_s"])
         m["seed"] = base_seed + i
         m["return"] = float(np.sum(h["reward"]))
         rows.append(m)

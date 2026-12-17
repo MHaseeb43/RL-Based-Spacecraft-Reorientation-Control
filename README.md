@@ -74,8 +74,8 @@ RL-Based-Reorientation-Control/
 |---|---|
 | **State** (WP 2100) | error quaternion `q_BR` (4, scalar first, `q0 ≥ 0`), rate error `ω_BR/ω_scale` (3), wheel speeds `Ω/Ω_max` (3 wheels), previous action (3): 13 values; clipped to ±2; optional stacking of the last k observations |
 | **Action** (WP 2200) | normalized 3-axis body control torque `a ∈ [-1, 1]^3`, `L = a · L_max`, split across the wheels by Basilisk `rwMotorTorque` (supervisor decision); option: direct wheel torques |
-| **Reward** (WP 2300) | `w_p (φ_prev − φ)` progress on principal error angle φ [deg] · `+bonus` per step at rest at the target (φ ≤ 0.25° **and** \|ω\| ≤ 0.01 rad/s), `−time penalty` otherwise · `−w_u Σ|a_i|` effort · optional rate and wheel saturation penalties |
-| **Termination** | episode ends with a one-time penalty if \|ω_BR\| exceeds `max_rate` (spacecraft spun up) |
+| **Reward** (WP 2300) | `w_p (φ_prev − φ)` progress on principal error angle φ [deg] · `+bonus` per step at rest at the target (φ ≤ 0.25° **and** \|ω\| ≤ 0.05 °/s; all rates in the reward in °/s), `−time penalty` otherwise · `−w_u Σ|a_i|` effort · optional rate penalty · termination penalty on spin-up (wheel speed limit is enforced by Basilisk, not penalized) |
+| **Termination** | episode ends with a one-time penalty if \|ω_BR\| exceeds `max_rate_deg_s` (spacecraft spun up) |
 | **Episode** | large-angle **rest-to-rest**: random target attitude, random initial error from the curriculum phase, initial rate 0 |
 
 All weights and switches are in `configs/env.yaml`.
@@ -146,7 +146,7 @@ controllers can be evaluated on identical scenarios. PD baseline: WP 3400 (teamm
 
 > The spacecraft parameters in `configs/spacecraft.yaml` are the **Bevo2-Sat** values from the Basilisk example
 > `scenarioAttitudeConstraintViolation`, the same as the teammate's `bsk_sim.py`: 3 wheels, one per body axis,
-> u_max = 1e-3 N·m, 0.01 N·m·s wheel momentum, agent step 0.5 s. `termination.max_rate` and
+> u_max = 1e-3 N·m, 0.01 N·m·s wheel momentum, agent step 0.5 s. `termination.max_rate_deg_s` and
 > `observation.rate_scale` are `auto` and follow the spacecraft configuration.
 
 ## Conventions

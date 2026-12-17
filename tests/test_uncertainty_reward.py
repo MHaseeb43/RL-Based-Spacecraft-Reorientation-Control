@@ -65,10 +65,26 @@ def test_reward_goal_requires_rest(config):
     """The goal bonus only comes when the satellite is on the target AND at rest"""
     cfg = config["env"]["reward"]
     zeros = np.zeros(3)
-    _, at_rest, _ = compute_reward(0.1, 0.1, zeros, np.zeros(3), zeros, 600.0, cfg)
-    _, moving, _ = compute_reward(0.1, 0.1, zeros, np.array([0.05, 0, 0]), zeros, 600.0, cfg)
+    _, at_rest, _ = compute_reward(0.1, 0.1, zeros, np.zeros(3), cfg)
+    _, moving, _ = compute_reward(0.1, 0.1, zeros, np.array([0.05, 0, 0]), cfg)
     assert at_rest["goal"] == cfg["goal_bonus"]
     assert moving["goal"] == -cfg["time_penalty"]
+
+
+def test_rates_in_deg_s(config):
+    """Goal and rate penalty use the rate in deg/s"""
+    cfg = dict(config["env"]["reward"])
+    cfg["w_rate"] = 0.1
+    zeros = np.zeros(3)
+    goal = cfg["goal_rate_deg_s"]
+
+    _, slow, _ = compute_reward(0.1, 0.1, zeros, np.deg2rad([0.9 * goal, 0, 0]), cfg)
+    _, fast, _ = compute_reward(0.1, 0.1, zeros, np.deg2rad([1.1 * goal, 0, 0]), cfg)
+    assert slow["goal"] == cfg["goal_bonus"]
+    assert fast["goal"] == -cfg["time_penalty"]
+
+    _, terms, _ = compute_reward(10.0, 10.0, zeros, np.deg2rad([3.0, 0, 4.0]), cfg)
+    assert terms["rate"] == pytest.approx(-0.5)
 
 
 def test_progress_telescopes(config):
@@ -77,7 +93,7 @@ def test_progress_telescopes(config):
     angles = [90.0, 60.0, 80.0, 40.0, 70.0, 90.0]
     total = 0.0
     for prev_angle, angle in zip(angles[:-1], angles[1:]):
-        _, terms, _ = compute_reward(angle, prev_angle, np.zeros(3), np.zeros(3), np.zeros(3), 600.0, cfg)
+        _, terms, _ = compute_reward(angle, prev_angle, np.zeros(3), np.zeros(3), cfg)
         total += terms["progress"]
     assert total == pytest.approx(0.0)
 
@@ -86,12 +102,12 @@ def test_termination(config):
     """Too fast -> episode ends with the penalty; without term_cfg it never ends early"""
     cfg = config["env"]["reward"]
     term = dict(config["env"]["termination"])
-    term["max_rate"] = 0.1                                   # compute_reward gets the number the env resolved
-    fast = np.array([term["max_rate"] * 1.01, 0.0, 0.0])
+    term["max_rate_deg_s"] = 6.0                             # compute_reward gets the number the env resolved
+    fast = np.deg2rad([6.0 * 1.01, 0.0, 0.0])
 
-    _, terms, terminated = compute_reward(10.0, 10.0, np.zeros(3), fast, np.zeros(3), 600.0, cfg, term)
+    _, terms, terminated = compute_reward(10.0, 10.0, np.zeros(3), fast, cfg, term)
     assert terminated
     assert terms["termination"] == -term["penalty"]
 
-    _, _, terminated = compute_reward(10.0, 10.0, np.zeros(3), fast, np.zeros(3), 600.0, cfg, None)
+    _, _, terminated = compute_reward(10.0, 10.0, np.zeros(3), fast, cfg, None)
     assert not terminated
