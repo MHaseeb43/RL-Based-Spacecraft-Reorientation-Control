@@ -34,7 +34,8 @@ class BasiliskReorientationSim:
                           * (1 + 1)         # surface reflectivity (assume worst case: perfect reflectivity)
                           * 0.07)           # max offset of center of mass in the specsheet of 3U (-> Bevo2) satellite
         self._cst_dist_torque_direction = np.asarray([0, 0, 0])
-        self._prd_dist = 0.00001 # TODO: replace with physically sensible value (earth orbit -> atmospheric drag + magnetic field)
+        self._prd_dist = 5e-6 # rough estimate that captures gravity gradient, aerodynamic drag, magnetic forces
+        self._period = 5000 # [s]
         self._prd_dist_torque_direction = np.asarray([0, 0, 0])
 
         self._time = 0.0
@@ -321,10 +322,9 @@ class BasiliskReorientationSim:
                            * self._cst_dist_torque_direction)       # direction
 
         t = self._time
-        period = 5000 # [s] period of the periodic disturbance
         disturbance_prd = (self._prd_dist
                            * self._perturbations[2]
-                           * np.sin(2.0 * np.pi * t / period)
+                           * np.sin(2.0 * np.pi * t / self._period)
                            * self._prd_dist_torque_direction)
 
         dist_payload = messaging.CmdTorqueBodyMsgPayload()
